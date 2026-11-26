@@ -25,13 +25,29 @@ namespace nbuIR
 
     IRProgram IRTranslator::Translate()
     {
-        for (const auto& [name, info] : globals)
-        {
-            Val dst = Val(name, Val::Type::GLO, toIRType(info.type));
-            emitGlobalDeclaration(dst);
-        }
+        // First pass: emit global declarations from the actual AST nodes
+        // so initialisers are preserved
         for (const auto& n : nodes)
         {
+            std::visit(overloads{
+                [&](const nbuFrontend::VariableDeclareNode& node) {
+                    Val dst = Val(node.name, Val::Type::GLO, toIRType(node.type));
+                    if (node.info != nullptr) {
+                        Val init = translateGlobalInit(*node.info);
+                        emitGlobalDeclaration(dst, init);
+                    } else {
+                        emitGlobalDeclaration(dst);
+                    }
+                },
+                [&](const auto&) {}
+            }, n);
+        }
+        // Second pass: translate functions and other statements
+        for (const auto& n : nodes)
+        {
+            // Skip global variable declarations (already handled above)
+            if (std::holds_alternative<nbuFrontend::VariableDeclareNode>(n))
+                continue;
             TranslateStmt(n);
         }
         return prog;
@@ -46,6 +62,8 @@ namespace nbuIR
                        [&](const nbuFrontend::IfStmtNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::writeAddrNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::VariableDeclareNode& node) { TranslateStmt(node); },
+                       [&](const nbuFrontend::EnumDeclNode&) {},
+                       [&](const nbuFrontend::StructDeclNode&) {},
                        [&](const auto& node) { TranslateExpr(node); }
                    }, n);
     }
@@ -90,7 +108,6 @@ namespace nbuIR
         IRBlock& endBlock = currentFunc->blocks.emplace_back();
         endBlock.label = "ENDIF_" + std::to_string(currentCounter);
         currentBlock = &endBlock;
-        ++blockCounter;
     }
 
     void IRTranslator::TranslateStmt(const nbuFrontend::BlockStmtNode& n)
@@ -149,10 +166,15 @@ namespace nbuIR
                               },
                               [&](const nbuFrontend::VariableAccessNode& n)
                               {
+                                  Val addr;
                                   if (n.info.isGlobal)
-                                      return Val(n.info.name, Val::Type::GLO, toIRType(n.precision));
+                                      addr = Val(n.info.name, Val::Type::GLO, toIRType(n.precision));
                                   else
-                                      return Val(n.info.stackOffset, Val::Type::LOC, toIRType(n.precision));
+                                      addr = Val(n.info.stackOffset, Val::Type::LOC, toIRType(n.precision));
+                                  // Emit a LOAD from the memory location into a temp
+                                  Val tmp = makeTemp(toIRType(n.precision));
+                                  currentBlock->instructions.push_back(IRInst{Op::LOAD, tmp, addr});
+                                  return tmp;
                               },
                               [&](const nbuFrontend::UnaryOpNode& n)
                               {
@@ -178,7 +200,8 @@ namespace nbuIR
                               },
                               [&](const nbuFrontend::VariableModNode& n)
                               {
-                                  Val var = TranslateExpr(*n.variable);
+                                  // Get the address to store into (not a loaded value)
+                                  Val var = translateAddr(*n.variable);
                                   Val lf = TranslateExpr(*n.info);
 
                                   emitAssign(var, lf);
@@ -224,19 +247,74 @@ namespace nbuIR
                               },
                               [&](const nbuFrontend::StructAccessNode& n)
                               {
-                                  Val base = TranslateExpr(*n.firstPart);
-
-                                  Val addr = makeTemp(Type::U64);
-                                  emitBinary(
-                                      nbuFrontend::TokenType::PLUS,
-                                      addr,
-                                      base,
-                                      Val(static_cast<int64_t>(n.info.offset), Type::I32)
-                                  );
-                                  return addr;
+                                  Val addr = translateAddr(n);
+                                  Val tmp = makeTemp(toIRType(n.finalType));
+                                  emitRead(tmp, addr);
+                                  return tmp;
                               },
                               [&](const auto& n) { return makeTemp(Type::I32); }
                           }, n);
+    }
+
+    Val IRTranslator::translateAddr(const nbuFrontend::ASTNode& n)
+    {
+        return std::visit(overloads{
+            [&](const nbuFrontend::VariableAccessNode& va) -> Val {
+                if (va.info.isGlobal)
+                    return Val(va.info.name, Val::Type::GLO, toIRType(va.precision));
+                return Val(va.info.stackOffset, Val::Type::LOC, toIRType(va.precision));
+            },
+            [&](const nbuFrontend::StructAccessNode& sa) -> Val {
+                Val base = translateAddr(*sa.firstPart);
+                Val addr = makeTemp(Type::U64);
+                emitBinary(
+                    nbuFrontend::TokenType::PLUS,
+                    addr,
+                    base,
+                    Val(static_cast<int64_t>(sa.info.offset), Type::I32)
+                );
+                return addr;
+            },
+            [&](const auto&) -> Val {
+                return TranslateExpr(n);
+            }
+        }, n);
+    }
+
+    Val IRTranslator::translateGlobalInit(const nbuFrontend::ASTNode& n)
+    {
+        return std::visit(overloads{
+            [&](const nbuFrontend::Int32LiteralNode& lit) -> Val {
+                return Val(static_cast<int64_t>(lit.value), Type::I32);
+            },
+            [&](const nbuFrontend::Float32LiteralNode& lit) -> Val {
+                return Val(static_cast<double>(lit.value), Type::F32);
+            },
+            [&](const nbuFrontend::EnumAccessNode& en) -> Val {
+                const auto& info = enums[en.enumName + "::" + en.enumMember];
+                return Val(static_cast<int64_t>(info.raw_value), toIRType(info.backing_type));
+            },
+            [&](const nbuFrontend::PromotionNode& prom) -> Val {
+                Val inner = translateGlobalInit(*prom.info);
+                Type targetType = toIRType(prom.topromote);
+                bool wasFloat = (inner.valueType == Type::F32 || inner.valueType == Type::F64);
+                bool isFloat = (targetType == Type::F32 || targetType == Type::F64);
+                if (inner.type == Val::Type::CONST) {
+                    if (isFloat && !wasFloat) {
+                        return Val(static_cast<double>(inner.i), targetType);
+                    }
+                    if (!isFloat && wasFloat) {
+                        return Val(static_cast<int64_t>(inner.f), targetType);
+                    }
+                    inner.valueType = targetType;
+                    return inner;
+                }
+                return inner;
+            },
+            [&](const auto&) -> Val {
+                return Val{};
+            }
+        }, n);
     }
 
     Val IRTranslator::makeTemp(const Type& t)
@@ -334,7 +412,7 @@ namespace nbuIR
         prog.globals.push_back(IRInst{Op::STORE, dst, lf});
     }
 
-    void IRTranslator::emitCall(const Val& func, const Val& ret, const std::vector<Val>& params)
+    void IRTranslator::emitCall(const Val& func, const Val& ret, std::vector<Val> params)
     {
         currentBlock->instructions.push_back(IRInst{.op = Op::CALL, .dst = ret, .lf = func, .args = std::move(params)});
         // dst is for the return value, lf is the function to call

@@ -123,7 +123,7 @@ namespace nbuIR {
                 ret += "LOC["+std::to_string(val.offset)+"]";
                 ret += ":" + typeToStr(val.valueType);
                 ret += " ";
-                if (val.valueType != Type::F32 || val.valueType != Type::F64)
+                if (val.valueType != Type::F32 && val.valueType != Type::F64)
                     ret += std::to_string(val.i);
                 else
                     ret += std::to_string(val.f);
@@ -132,7 +132,7 @@ namespace nbuIR {
                 ret += "GLO["+val.name+"]";
                 ret += ":" + typeToStr(val.valueType);
                 ret += " ";
-                if (val.valueType != Type::F32 || val.valueType != Type::F64)
+                if (val.valueType != Type::F32 && val.valueType != Type::F64)
                     ret += std::to_string(val.i);
                 else
                     ret += std::to_string(val.f);
@@ -140,7 +140,7 @@ namespace nbuIR {
             case Val::Type::CONST:
                 ret += typeToStr(val.valueType);
                 ret += " CONST(";
-                if (val.valueType != Type::F32 || val.valueType != Type::F64)
+                if (val.valueType != Type::F32 && val.valueType != Type::F64)
                     ret += std::to_string(val.i);
                 else
                     ret += std::to_string(val.f);
@@ -149,7 +149,7 @@ namespace nbuIR {
                 ret += "t"+std::to_string(val.id);
                 ret += ":"+typeToStr(val.valueType);
                 ret += " ";
-                if (val.valueType != Type::F32 || val.valueType != Type::F64)
+                if (val.valueType != Type::F32 && val.valueType != Type::F64)
                     ret += std::to_string(val.i);
                 else
                     ret += std::to_string(val.f);

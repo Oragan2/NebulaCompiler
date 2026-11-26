@@ -333,6 +333,7 @@ namespace nbuFrontend {
                 }
                 n.retType = func.retType;
                 for (unsigned int i = 0; i < func.paramType.size() && i < n.callParameters.size(); ++i) {
+                    codeSemanticAnalyses(*n.callParameters[i]);
                     const ASTNode* param = n.callParameters[i];
                     Type& type = func.paramType[i];
                     Type paramType = type_precision(*param);
