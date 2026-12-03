@@ -117,7 +117,7 @@ namespace nbuFrontend {
             }
             else {
                 writeAddrNode ret;
-                ret.quantity = std::stoi(info.val.data()+5);
+                ret.quantity = std::stoi(info.val.data()+5)/8;
                 ret.addr = arena.allocate<ASTNode>(addr);
                 consume(TokenType::COMMA);
                 ret.value = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));

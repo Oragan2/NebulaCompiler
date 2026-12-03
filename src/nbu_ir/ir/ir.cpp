@@ -162,6 +162,8 @@ namespace nbuIR {
                 return "f"+std::to_string(val.id);
             case Val::Type::LABB:
                 return val.name;
+            case Val::Type::ARG:
+                return "ARG["+std::to_string(val.id)+"]:"+typeToStr(val.valueType);
             default:
                 return "You forgot";
         }

@@ -69,43 +69,47 @@ namespace nbuFrontend {
                 [this](FuncStmtNode& n) {
                     currentFunc = functions[n.name];
                     scopeStack.emplace_back();
-                    size_t paramOffset = 0;
+                    offset = 0;
                     for (ASTNode*& parameterNode : n.parameters) {
                         std::visit(overloads {
-                            [&](VariableDeclareNode& n) {
+                            [&](VariableDeclareNode& param) {
                                 size_t size;
-                                if (n.type.kind != Type::Kind::STRUCT) {
-                                    size = typeSize[n.type.kind];
+                                if (param.type.kind == Type::Kind::STRUCT) {
+                                    size = globalStructRegistery[param.type.name].size;
                                 }
-                                else if (n.type.kind == Type::Kind::ENUM) {
-                                    size = typeSize[globalEnumRegistry[n.type.name].backing_type.kind];
-                                    n.type = globalEnumRegistry[n.type.name].backing_type;
+                                else if (param.type.kind == Type::Kind::ENUM) {
+                                    size = typeSize[globalEnumRegistry[param.type.name].backing_type.kind];
+                                    param.type = globalEnumRegistry[param.type.name].backing_type;
                                 }
                                 else {
-                                    size = globalStructRegistery[n.type.name].size;
+                                    size = typeSize[param.type.kind];
                                 }
-                                scopeStack.back().emplace(n.name, SymboleInfo{n.type, paramOffset, n.name, false, size});
-                                paramOffset += size;
-                                if (n.info != nullptr) {
-                                    codeSemanticAnalyses(*n.info);
-                                    Type retType = type_precision(*n.info);
-                                    if (retType != n.type) {
-                                        Type promote = tryPromote(retType, n.type);
+                                size_t alignment = size == 0 ? 1 : size;
+                                param.vInfo = SymboleInfo{param.type, offset, param.name, false, size};
+                                scopeStack.back().emplace(param.name, param.vInfo);
+                                offset += size;
+                                offset = (offset + alignment - 1) & ~(alignment - 1);
+                                if (param.info != nullptr) {
+                                    codeSemanticAnalyses(*param.info);
+                                    Type retType = type_precision(*param.info);
+                                    if (retType != param.type) {
+                                        Type promote = tryPromote(retType, param.type);
                                         if (promote == retType) {
-                                            print_error("The variable is a "+n.type+" but tryed to declare it a "+promote);
+                                            print_error("The variable is a "+param.type+" but tryed to declare it a "+promote);
                                         }
-                                        n.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, n.info});
+                                        param.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, param.info});
                                     }
                                 }
                             },
                             [&](auto& n) {print_error("only variable declaration can be done in the function declaration"); }
                         },*parameterNode);
                     }
-                    if (n.code != nullptr)
+                    if (n.code != nullptr) {
                         codeSemanticAnalyses(*n.code);
-                    bool hasreturn = hasReturn(*n.code);
-                    if (n.retType != typeTable["void"] && !hasreturn) {
-                        print_error("Function supposed to return a "+n.retType+" but doesn't return anything");
+                        bool hasreturn = hasReturn(*n.code);
+                        if (n.retType != typeTable["void"] && !hasreturn) {
+                            print_error("Function supposed to return a "+n.retType+" but doesn't return anything");
+                        }
                     }
                     scopeStack.pop_back();
                     offset = 0;
@@ -248,7 +252,7 @@ namespace nbuFrontend {
                     size = typeSize[n.type.kind];
                     alignment = size;
                 }
-                scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset});
+                scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset, .name = n.name, .isGlobal = false, .size = size});
                 offset += size;
                 offset = (offset + alignment - 1) & ~(alignment - 1);
                 n.vInfo = scopeStack.back()[n.name];

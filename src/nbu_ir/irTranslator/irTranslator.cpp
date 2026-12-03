@@ -1,4 +1,5 @@
 #include "ir.h"
+#include <algorithm>
 #include <string>
 #include "irTranslator.h"
 
@@ -73,12 +74,38 @@ namespace nbuIR
         prog.functions.emplace_back();
         IRFunction& func = prog.functions.back();
         func.id = n.id;
+        func.name = n.name;
         func.retType = toIRType(n.retType);
+        func.frameSize = 0;
         currentFunc = &func;
         func.blocks.emplace_back();
         func.blocks.back().label = "ENTRY";
         currentBlock = &func.blocks.back();
-        TranslateStmt(*n.code);
+
+        unsigned int intArg = 0;
+        unsigned int floatArg = 0;
+        for (const nbuFrontend::ASTNode* parameterNode : n.parameters)
+        {
+            std::visit(overloads{
+                [&](const nbuFrontend::VariableDeclareNode& param) {
+                    const Type paramType = toIRType(param.type);
+                    currentFunc->frameSize = std::max(
+                        currentFunc->frameSize,
+                        param.vInfo.stackOffset + param.vInfo.size);
+                    Val dst(param.vInfo.stackOffset, Val::Type::LOC, paramType);
+                    Val src;
+                    src.type = Val::Type::ARG;
+                    src.valueType = paramType;
+                    const bool isFloat = paramType == Type::F32 || paramType == Type::F64;
+                    src.id = isFloat ? floatArg++ : intArg++;
+                    currentBlock->instructions.push_back(IRInst{Op::STORE, dst, src});
+                },
+                [&](const auto&) {}
+            }, *parameterNode);
+        }
+
+        if (n.code != nullptr)
+            TranslateStmt(*n.code);
         currentBlock = nullptr;
         currentFunc = nullptr;
     }
@@ -86,8 +113,19 @@ namespace nbuIR
     void IRTranslator::TranslateStmt(const nbuFrontend::IfStmtNode& n)
     {
         const unsigned int currentCounter = blockCounter++;
-        TranslateExpr(*n.condition);
-        emitJE(makeBLable("IF_" + std::to_string(currentCounter)));
+        Val condition = TranslateExpr(*n.condition);
+        bool plainCondition = currentBlock->instructions.empty() ||
+                              currentBlock->instructions.back().op != Op::CMP;
+        if (plainCondition)
+        {
+            Val tmp = makeTemp(Type::I32);
+            emitBinary(nbuFrontend::TokenType::EQUALEQUAL, tmp, condition,
+                       Val(static_cast<int64_t>(0), Type::I32));
+        }
+        if (plainCondition)
+            emitJNZ(makeBLable("IF_" + std::to_string(currentCounter)));
+        else
+            emitJE(makeBLable("IF_" + std::to_string(currentCounter)));
         if (n.elseNode != nullptr)
             emitJMP(makeBLable("ELSE_" + std::to_string(currentCounter)));
         else
@@ -129,12 +167,35 @@ namespace nbuIR
     void IRTranslator::TranslateStmt(const nbuFrontend::writeAddrNode& n)
     {
         Val dst = TranslateExpr(*n.addr);
+        nbuFrontend::Type storeType;
+        switch (n.quantity)
+        {
+        case 1:
+            storeType = nbuFrontend::Type{nbuFrontend::Type::Kind::UINT8};
+            break;
+        case 2:
+            storeType = nbuFrontend::Type{nbuFrontend::Type::Kind::UINT16};
+            break;
+        case 4:
+            storeType = nbuFrontend::Type{nbuFrontend::Type::Kind::UINT32};
+            break;
+        default:
+            storeType = nbuFrontend::Type{nbuFrontend::Type::Kind::UINT64};
+            break;
+        }
+        dst.valueType = toIRType(storeType);
         Val lf = TranslateExpr(*n.value);
         emitWrite(dst, lf);
     }
 
     void IRTranslator::TranslateStmt(const nbuFrontend::VariableDeclareNode& n)
     {
+        if (currentFunc != nullptr && !n.vInfo.isGlobal)
+        {
+            currentFunc->frameSize = std::max(
+                currentFunc->frameSize,
+                n.vInfo.stackOffset + n.vInfo.size);
+        }
         Val dst;
         dst = Val(n.vInfo.stackOffset, Val::Type::LOC, toIRType(n.type));
         if (n.info != nullptr && currentBlock != nullptr && !n.vInfo.isGlobal)
@@ -274,6 +335,7 @@ namespace nbuIR
                     Val(static_cast<int64_t>(sa.info.offset), Type::I32)
                 );
                 addr.isAddr = true;
+                addr.valueType = toIRType(sa.finalType);
                 return addr;
             },
             [&](const auto&) -> Val {
@@ -462,5 +524,10 @@ namespace nbuIR
     void IRTranslator::emitJE(const Val& lab)
     {
         currentBlock->instructions.push_back(IRInst{Op::JZ, Val{}, lab});
+    }
+
+    void IRTranslator::emitJNZ(const Val& lab)
+    {
+        currentBlock->instructions.push_back(IRInst{Op::JNZ, Val{}, lab});
     }
 }

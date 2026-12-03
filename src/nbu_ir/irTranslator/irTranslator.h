@@ -39,6 +39,7 @@ namespace nbuIR {
         void emitReturn(const Val& lf);
         void emitJMP(const Val& lab);
         void emitJE(const Val& lab);
+        void emitJNZ(const Val& lab);
         
         IRTranslator();
         const std::vector<nbuFrontend::ASTNode>& nodes;

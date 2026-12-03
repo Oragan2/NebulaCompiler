@@ -56,7 +56,8 @@ namespace nbuIR {
         enum class Type {
             NONE,
             LOC, GLO, CONST, TEMP,
-            LABF, LABB
+            LABF, LABB,
+            ARG
         };
         nbuIR::Type valueType = nbuIR::Type::V;
         Type type = Type::NONE;
@@ -92,7 +93,9 @@ namespace nbuIR {
 
     struct IRFunction {
         size_t id;
+        std::string name;
         Type retType;
+        size_t frameSize = 0;
         std::vector<IRBlock> blocks;
     };
 
