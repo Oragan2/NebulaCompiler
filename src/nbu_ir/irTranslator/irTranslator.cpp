@@ -273,6 +273,7 @@ namespace nbuIR
                     base,
                     Val(static_cast<int64_t>(sa.info.offset), Type::I32)
                 );
+                addr.isAddr = true;
                 return addr;
             },
             [&](const auto&) -> Val {
@@ -372,6 +373,12 @@ namespace nbuIR
         case nbuFrontend::TokenType::NOT:
             instOp = Op::NOT;
             break;
+        case nbuFrontend::TokenType::SHIFTL:
+            instOp = Op::SHL;
+            break;
+        case nbuFrontend::TokenType::SHIFTR:
+            instOp = Op::SHR;
+            break;
         case nbuFrontend::TokenType::EQUALEQUAL:
             instOp = Op::CMP;
             break;
@@ -430,12 +437,16 @@ namespace nbuIR
 
     void IRTranslator::emitRead(const Val& dst, const Val& lf)
     {
-        currentBlock->instructions.push_back(IRInst{Op::LOAD, dst, lf});
+        Val addr = lf;
+        addr.isAddr = true;
+        currentBlock->instructions.push_back(IRInst{Op::LOAD, dst, addr});
     }
 
     void IRTranslator::emitWrite(const Val& dst, const Val& lf)
     {
-        currentBlock->instructions.push_back(IRInst{Op::STORE, dst, lf});
+        Val addr = dst;
+        addr.isAddr = true;
+        currentBlock->instructions.push_back(IRInst{Op::STORE, addr, lf});
     }
 
     void IRTranslator::emitReturn(const Val& lf)

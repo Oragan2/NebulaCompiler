@@ -189,3 +189,59 @@ TEST(IRTest, FunctionCallArgsAndControlFlowBlocks) {
     EXPECT_EQ(entryInsts[3].op, nbuIR::Op::CALL);
     EXPECT_EQ(entryInsts[3].args.size(), 1u);
 }
+
+TEST(IRTest, ShiftLeftAndShiftRightOperators) {
+    const std::string src = R"(
+        int32 main() {
+            int32 a = 1 << 4;
+            int32 b = a >> 2;
+            return b;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 5u);
+
+    EXPECT_EQ(insts[0].op, nbuIR::Op::SHL);
+    EXPECT_EQ(insts[0].lf.i, 1);
+    EXPECT_EQ(insts[0].rf.i, 4);
+
+    EXPECT_EQ(insts[1].op, nbuIR::Op::STORE);
+
+    EXPECT_EQ(insts[2].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[3].op, nbuIR::Op::SHR);
+    EXPECT_EQ(insts[3].rf.i, 2);
+}
+
+TEST(IRTest, WriteAndReadAddrSetIsAddrFlag) {
+    const std::string src = R"(
+        int32 main() {
+            vaddr ptr = 123;
+            write32(ptr, 32);
+            int32 v = read32(ptr);
+            return v;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 6u);
+
+    // write32(ptr, 32): load ptr -> t1, then store [t1], 32
+    EXPECT_EQ(insts[2].op, nbuIR::Op::LOAD);
+    EXPECT_FALSE(insts[2].dst.isAddr);
+
+    EXPECT_EQ(insts[3].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[3].dst.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[3].dst.isAddr);
+    EXPECT_NE(nbuIR::valToStr(insts[3].dst).find("[t"), std::string::npos);
+
+    // read32(ptr): load ptr -> t2, then load t3, [t2]
+    EXPECT_EQ(insts[4].op, nbuIR::Op::LOAD);
+    EXPECT_FALSE(insts[4].lf.isAddr);
+
+    EXPECT_EQ(insts[5].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[5].lf.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[5].lf.isAddr);
+}

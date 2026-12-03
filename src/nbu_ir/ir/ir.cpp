@@ -89,6 +89,10 @@ namespace nbuIR {
                 return "xor";
             case Op::NOT:
                 return "not";
+            case Op::SHL:
+                return "shl";
+            case Op::SHR:
+                return "shr";
             case Op::MOV:
                 return "mov";
             case Op::LOAD:
@@ -146,7 +150,7 @@ namespace nbuIR {
                     ret += std::to_string(val.f);
                 return ret+")";
             case Val::Type::TEMP:
-                ret += "t"+std::to_string(val.id);
+                ret += (val.isAddr ? "[t" : "t") + std::to_string(val.id) + (val.isAddr ? "]" : "");
                 ret += ":"+typeToStr(val.valueType);
                 ret += " ";
                 if (val.valueType != Type::F32 && val.valueType != Type::F64)
