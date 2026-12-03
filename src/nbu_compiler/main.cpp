@@ -10,6 +10,9 @@
 #include <variant>
 #include <iostream>
 
+#include "../nbu_backend/TargetConfig.h"
+#include "../nbu_backend/asmGenerator/x86CodeGen/x86CodeGen.h"
+
 int main(int argc, char** argv)
 {
     if (argc == 1)
@@ -33,7 +36,7 @@ int main(int argc, char** argv)
 
     if (errors != 0)
     {
-        std::cerr << "Fix errors before recompilling" << std::endl;
+        std::cerr << "Fix errors before recompiling" << std::endl;
         return EXIT_FAILURE;
     }
 
@@ -45,7 +48,9 @@ int main(int argc, char** argv)
 
     std::cout << nbuIR::irProgramToStr(IR);
 
-    //std::ofstream outputFile("a.out");
+    nbuBackend::x86CodeGen codeGen(IR,TargetConfig::for_os(get_host_os()));
+
+    std::cout << codeGen.compile() << std::endl;
 
     return EXIT_SUCCESS;
 }
