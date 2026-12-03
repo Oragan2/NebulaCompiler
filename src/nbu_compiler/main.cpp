@@ -2,7 +2,6 @@
 #include "../../nbu_frontend/lexer/lexer.h"
 #include "../../nbu_frontend/semanticAnalyser/semantic.h"
 #include "ir.h"
-#include "type.h"
 #include "irTranslator.h"
 #include <chrono>
 #include <cstdlib>
@@ -11,7 +10,6 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#include <variant>
 
 #include "../nbu_backend/TargetConfig.h"
 #include "../nbu_backend/asmGenerator/x86CodeGen/x86CodeGen.h"
