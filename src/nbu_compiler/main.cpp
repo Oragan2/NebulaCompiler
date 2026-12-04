@@ -61,6 +61,7 @@ ArgumentParser::ArgumentParser argParser() {
     builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
     builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
     builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING,"a.out");
+    builder.addSimpleArgument("filename", "The file to compile", ArgumentParser::ArgumentType::STRING);
     return builder.build();
 }
 
@@ -73,11 +74,7 @@ int main(int argc, char** argv) {
     bool compileOnly = std::get<bool>(arg["-c"]);
     bool assemblyOnly = std::get<bool>(arg["-S"]);
     outputPath = std::get<std::string>(arg["-o"]);
-
-    if (inputPath.empty()) {
-        std::cerr << "Usage: nbu <file.ne> [-c] [-S] [-o <output>]" << std::endl;
-        return EXIT_FAILURE;
-    }
+    inputPath = std::get<std::string>(arg["filename"]);
 
     try {
         const std::filesystem::path input(inputPath);

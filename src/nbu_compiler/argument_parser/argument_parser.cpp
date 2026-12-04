@@ -6,6 +6,7 @@
 
 #include <iostream>
 #include <ostream>
+#include <algorithm>
 
 namespace ArgumentParser
 {
@@ -44,7 +45,11 @@ namespace ArgumentParser
 
     void ArgumentParserBuilder::addArgument(std::string shortV, std::string longV, std::string description, ArgumentType argument, ArgumentValue defaultValue, std::list<ArgumentValue> possibleValues)
     {
-        arguments.emplace_back(shortV, longV, description, argument, defaultValue, possibleValues);
+        arguments.emplace_back(shortV, longV, description, argument, false, defaultValue, possibleValues);
+    }
+
+    void ArgumentParserBuilder::addSimpleArgument(const std::string& name, const std::string &description, ArgumentType argument) {
+        arguments.emplace_back(name,"<"+name+">",description,argument,true,baseValues[argument],std::list<ArgumentValue>()); 
     }
 
     ArgumentParser ArgumentParserBuilder::build()
@@ -70,6 +75,10 @@ namespace ArgumentParser
                     std::cout << argHelp.shortV << " " << argHelp.longV << "\t" << argHelp.description << std::endl;
                 }
                 std::exit(EXIT_SUCCESS);
+            }
+            if (itv->is_simple_value) {
+                ret[itv->shortV] = arg;
+                continue;
             }
             switch (itv->type)
             {
@@ -116,6 +125,9 @@ namespace ArgumentParser
 
     bool Argument::operator==(const std::string& s) const
     {
+        if (s[0] != '-' && longV[0] == '<') {
+            return true;
+        }
         return shortV == s || longV == s;
     }
 }
