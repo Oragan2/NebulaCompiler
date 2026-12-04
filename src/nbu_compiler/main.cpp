@@ -10,6 +10,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include "argument_parser/argument_parser.h"
 
 #include "../nbu_backend/TargetConfig.h"
 #include "../nbu_backend/asmGenerator/x86CodeGen/x86CodeGen.h"
@@ -55,34 +56,23 @@ std::string defaultCompiler() {
 
 } // namespace
 
+ArgumentParser::ArgumentParser argParser() {
+    ArgumentParser::ArgumentParserBuilder builder;
+    builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
+    builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
+    builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING,"a.out");
+    return builder.build();
+}
+
 int main(int argc, char** argv) {
-    bool compileOnly = false;
-    bool assemblyOnly = false;
     std::string inputPath;
     std::string outputPath;
 
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "-c") {
-            compileOnly = true;
-        } else if (arg == "-S") {
-            assemblyOnly = true;
-        } else if (arg == "-o") {
-            if (i + 1 >= argc) {
-                std::cerr << "Error: -o requires an argument" << std::endl;
-                return EXIT_FAILURE;
-            }
-            outputPath = argv[++i];
-        } else if (!arg.empty() && arg[0] == '-') {
-            std::cerr << "Error: unknown option " << arg << std::endl;
-            return EXIT_FAILURE;
-        } else if (inputPath.empty()) {
-            inputPath = arg;
-        } else {
-            std::cerr << "Error: only one input file is supported" << std::endl;
-            return EXIT_FAILURE;
-        }
-    }
+    auto parser = argParser();
+    auto arg = parser.parse(argc,argv);
+    bool compileOnly = std::get<bool>(arg["-c"]);
+    bool assemblyOnly = std::get<bool>(arg["-S"]);
+    outputPath = std::get<std::string>(arg["-o"]);
 
     if (inputPath.empty()) {
         std::cerr << "Usage: nbu <file.ne> [-c] [-S] [-o <output>]" << std::endl;
