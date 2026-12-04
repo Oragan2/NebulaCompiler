@@ -13,6 +13,7 @@ namespace nbuFrontend {
     class Semantic {
         public:
         Semantic(std::vector<ASTNode>& nodes);
+        Semantic(std::vector<ASTNode>& nodes, DiagnosticEngine& diagnostics);
         std::pair<int, int> semanticAnalyses();
         std::vector<ASTNode>& getNodes();
         std::unordered_map<std::string, EnumVariantInfo>& getEnums() {return globalEnumRegistry;}
@@ -29,6 +30,7 @@ namespace nbuFrontend {
         FunctionInfo currentFunc;
         unsigned int errorNumber = 0;
         unsigned int warningNumber = 0;
+        DiagnosticEngine* diagnostics = nullptr;
         unsigned int offset = 0;
         unsigned int functionCounter = 0;
 
@@ -38,8 +40,10 @@ namespace nbuFrontend {
         SymboleInfo resolveVariable(const ASTNode& n);
         Type tryPromote(Type currentType, Type promoteTo);
         bool hasReturn(const ASTNode& n);
-        void print_error(const std::string& msg);
-        void print_warning(const std::string& msg);
+        void print_error(const SourceLocation& location, const std::string& msg);
+        void print_warning(const SourceLocation& location, const std::string& msg);
+        void warnImplicitConversion(const Type& from, const Type& to, const SourceLocation& location);
+        bool isLossyConversion(const Type& from, const Type& to) const;
         void structSize(StructTypeInfo& info);
     };
 }

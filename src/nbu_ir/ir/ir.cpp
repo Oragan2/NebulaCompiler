@@ -101,6 +101,16 @@ namespace nbuIR {
                 return "store";
             case Op::CMP:
                 return "cmp";
+            case Op::NE:
+                return "ne";
+            case Op::LT:
+                return "lt";
+            case Op::LTE:
+                return "lte";
+            case Op::GT:
+                return "gt";
+            case Op::GTE:
+                return "gte";
             case Op::JMP:
                 return "jmp";
             case Op::JZ:

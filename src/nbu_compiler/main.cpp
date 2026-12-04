@@ -1,3 +1,4 @@
+#include "../../nbu_frontend/diagnostics/diagnostics.h"
 #include "../../nbu_frontend/parser/parser.h"
 #include "../../nbu_frontend/lexer/lexer.h"
 #include "../../nbu_frontend/semanticAnalyser/semantic.h"
@@ -8,6 +9,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <sstream>
 #include <string>
 #include <vector>
 #include "argument_parser/argument_parser.h"
@@ -60,23 +63,30 @@ ArgumentParser::ArgumentParser argParser() {
     ArgumentParser::ArgumentParserBuilder builder;
     builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
     builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
-    builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING,"a.out");
+    builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING);
     builder.addSimpleArgument("filename", "The file to compile", ArgumentParser::ArgumentType::STRING);
     return builder.build();
 }
 
 int main(int argc, char** argv) {
-    std::string inputPath;
-    std::string outputPath;
-
-    auto parser = argParser();
-    auto arg = parser.parse(argc,argv);
-    bool compileOnly = std::get<bool>(arg["-c"]);
-    bool assemblyOnly = std::get<bool>(arg["-S"]);
-    outputPath = std::get<std::string>(arg["-o"]);
-    inputPath = std::get<std::string>(arg["filename"]);
-
     try {
+        auto cliParser = argParser();
+        auto arg = cliParser.parse(argc, argv);
+        const bool compileOnly = std::get<bool>(arg["-c"]);
+        const bool assemblyOnly = std::get<bool>(arg["-S"]);
+        const std::string outputPath = std::get<std::string>(arg["-o"]);
+        const auto& filenames = std::get<ArgumentParser::ArgumentList>(arg["filename"]);
+
+        if (filenames.empty()) {
+            std::cerr << "Usage: nbu <file.ne> [-c] [-S] [-o <output>]" << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (filenames.size() > 1) {
+            std::cerr << "Error: only one input file is supported" << std::endl;
+            return EXIT_FAILURE;
+        }
+
+        const std::string inputPath = std::get<std::string>(filenames.front());
         const std::filesystem::path input(inputPath);
         const std::string stem = input.stem().string();
         const std::filesystem::path current = std::filesystem::current_path();
@@ -88,7 +98,7 @@ int main(int argc, char** argv) {
                 return EXIT_FAILURE;
             }
             const std::filesystem::path executable =
-                outputPath.empty() ? current / stem : std::filesystem::path(outputPath);
+                outputPath.empty() ? current / "a.out" : std::filesystem::path(outputPath);
             const std::string command = defaultCompiler() + " " + shellQuote(input.string()) +
                                         " -o " + shellQuote(executable.string());
             if (run(command) != 0) {
@@ -97,23 +107,36 @@ int main(int argc, char** argv) {
             return EXIT_SUCCESS;
         }
 
-        std::ifstream inputFile(inputPath);
+        std::ifstream inputFile(inputPath, std::ios::binary);
         if (!inputFile) {
             std::cerr << "Error: could not open " << inputPath << std::endl;
             return EXIT_FAILURE;
         }
 
-        std::vector<nbuFrontend::Token> tokens = nbuFrontend::lexer(inputFile);
-        nbuFrontend::Parser parser(tokens);
-        std::vector<nbuFrontend::ASTNode> nodes = parser.parse();
+        const std::string source{std::istreambuf_iterator<char>(inputFile),
+                                 std::istreambuf_iterator<char>()};
+        nbuFrontend::DiagnosticEngine diagnostics(inputPath, source);
+        std::istringstream sourceStream(source);
 
-        nbuFrontend::Semantic semantic(nodes);
+        std::vector<nbuFrontend::Token> tokens = nbuFrontend::lexer(sourceStream);
+        std::vector<nbuFrontend::ASTNode> nodes;
+        try {
+            nbuFrontend::Parser parser(tokens, diagnostics);
+            nodes = parser.parse();
+        } catch (const nbuFrontend::ParseAbort&) {
+            diagnostics.printSummary();
+            return EXIT_FAILURE;
+        }
+
+        nbuFrontend::Semantic semantic(nodes, diagnostics);
         auto [errors, warnings] = semantic.semanticAnalyses();
-        (void)warnings;
 
         if (errors != 0) {
-            std::cerr << "Fix errors before recompiling" << std::endl;
+            diagnostics.printSummary();
             return EXIT_FAILURE;
+        }
+        if (warnings != 0) {
+            diagnostics.printSummary();
         }
 
         nbuIR::IRTranslator irTranslator{
@@ -159,7 +182,7 @@ int main(int argc, char** argv) {
 
         if (!compileOnly) {
             const std::filesystem::path executable =
-                outputPath.empty() ? current / stem : std::filesystem::path(outputPath);
+                outputPath.empty() ? current / "a.out" : std::filesystem::path(outputPath);
             const std::string link = defaultCompiler() + " " + shellQuote(objectPath.string()) +
                                      " -o " + shellQuote(executable.string());
             if (run(link) != 0) {

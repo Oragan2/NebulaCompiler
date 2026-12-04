@@ -172,7 +172,7 @@ namespace nbuFrontend {
     }
   }
 
-  std::vector<Token> lexer(std::ifstream &file) {
+  std::vector<Token> lexer(std::istream &file) {
     std::vector<Token> tokens;
     std::string word;
     unsigned int column = 1;
@@ -217,13 +217,15 @@ namespace nbuFrontend {
     };
 
     while (file.get(c)) {
-      if (c == '\n') {
-        column = 1;
-        line += 1;
-      }
       switch (state) {
       case State::START:
         if (std::isspace(c)) {
+          if (c == '\n') {
+            column = 1;
+            line += 1;
+          } else {
+            ++column;
+          }
           continue;
         }
         if (SymboleTable.find(c) != SymboleTable.end()) {
@@ -245,6 +247,13 @@ namespace nbuFrontend {
             state = State::TEXT;
             word += c;
           }
+          else if (c == '\n') {
+            column = 1;
+            line += 1;
+          }
+          else {
+            ++column;
+          }
         }
         break;
       case State::TEXT:
@@ -255,6 +264,7 @@ namespace nbuFrontend {
           if (c == next_c) {
             flush_token();
             tokens.emplace_back(TokenType::DOUBLEDOT, "::",column, line);
+            column += 2;
             if (SymboleTable.find(c) != SymboleTable.end())
               handle_symbole();
             else if (!std::isspace(c)) {
@@ -284,7 +294,7 @@ namespace nbuFrontend {
             }
 
             tokens.emplace_back(TokenType::ASM_INSTRUCTIONS, raw_asm, column, line);
-            tokens.emplace_back(TokenType::RBRAK, "}", column, line);
+            tokens.emplace_back(TokenType::RBRAK, "}", column++, line);
 
             state = State::START;
             continue;
@@ -297,6 +307,13 @@ namespace nbuFrontend {
           else if (!std::isspace(c)) {
             state = std::isdigit(c) ? State::NUMBER : State::TEXT;
             word += c;
+          }
+          else if (c == '\n') {
+            column = 1;
+            line += 1;
+          }
+          else {
+            ++column;
           }
         }
         break;

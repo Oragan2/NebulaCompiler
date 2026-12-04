@@ -444,6 +444,21 @@ namespace nbuIR
         case nbuFrontend::TokenType::EQUALEQUAL:
             instOp = Op::CMP;
             break;
+        case nbuFrontend::TokenType::DIFFERENT:
+            instOp = Op::NE;
+            break;
+        case nbuFrontend::TokenType::LT:
+            instOp = Op::LT;
+            break;
+        case nbuFrontend::TokenType::LTE:
+            instOp = Op::LTE;
+            break;
+        case nbuFrontend::TokenType::MT:
+            instOp = Op::GT;
+            break;
+        case nbuFrontend::TokenType::MTE:
+            instOp = Op::GTE;
+            break;
         default:
             instOp = Op::ADD;
             break;

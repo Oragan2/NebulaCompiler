@@ -27,6 +27,11 @@ namespace nbuIR {
         STORE,
 
         CMP,
+        NE,
+        LT,
+        LTE,
+        GT,
+        GTE,
 
         JMP,
         JZ,

@@ -25,6 +25,7 @@ namespace nbuFrontend {
     };
 
     Semantic::Semantic(std::vector<ASTNode>& nodes) : nodes{nodes}, currentFunc() {}
+    Semantic::Semantic(std::vector<ASTNode>& nodes, DiagnosticEngine& diagnostics) : nodes{nodes}, currentFunc(), diagnostics{&diagnostics} {}
 
     std::vector<ASTNode>& Semantic::getNodes() {
         return nodes;
@@ -40,7 +41,7 @@ namespace nbuFrontend {
                             [this](VariableDeclareNode& n) {
                                 currentFunc.paramType.emplace_back(n.type);
                             },
-                            [this](auto& n) {print_error("only variable declaration can be done in the function declaration"); }
+                            [this](auto& n) {print_error(n.loc, "only variable declaration can be done in the function declaration"); }
                         },*parameterNode);
                     }
                     functions.emplace(currentFunc.name, currentFunc);      
@@ -60,9 +61,11 @@ namespace nbuFrontend {
                         if (retType != n.type) {
                             Type promote = tryPromote(retType, n.type);
                             if (promote == retType) {
-                                print_error("The variable is a "+n.type+" but tried to declare it a "+promote);
+                                print_error(n.loc, "The variable is a "+n.type+" but tried to declare it a "+promote);
+                            } else {
+                                warnImplicitConversion(retType, n.type, locationOf(*n.info));
                             }
-                            n.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, n.info});
+                            n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
                         }
                     }
                 },
@@ -95,20 +98,22 @@ namespace nbuFrontend {
                                     if (retType != param.type) {
                                         Type promote = tryPromote(retType, param.type);
                                         if (promote == retType) {
-                                            print_error("The variable is a "+param.type+" but tryed to declare it a "+promote);
+                                            print_error(param.loc, "The variable is a "+param.type+" but tryed to declare it a "+promote);
+                                        } else {
+                                            warnImplicitConversion(retType, param.type, locationOf(*param.info));
                                         }
-                                        param.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, param.info});
+                                        param.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = param.info, .loc = locationOf(*param.info)});
                                     }
                                 }
                             },
-                            [&](auto& n) {print_error("only variable declaration can be done in the function declaration"); }
+                            [&](auto& n) {print_error(n.loc, "only variable declaration can be done in the function declaration"); }
                         },*parameterNode);
                     }
                     if (n.code != nullptr) {
                         codeSemanticAnalyses(*n.code);
                         bool hasreturn = hasReturn(*n.code);
                         if (n.retType != typeTable["void"] && !hasreturn) {
-                            print_error("Function supposed to return a "+n.retType+" but doesn't return anything");
+                            print_error(n.loc, "Function supposed to return a "+n.retType+" but doesn't return anything");
                         }
                     }
                     scopeStack.pop_back();
@@ -135,7 +140,7 @@ namespace nbuFrontend {
                     globalStructRegistery.emplace(n.structName, info);
                 },
                 [this](const auto& n) {
-                    print_error("only variables and function declare at file root"); // fall back incase the parser didn't already took care of it
+                    print_error(n.loc, "only variables and function declare at file root"); // fall back incase the parser didn't already took care of it
                 }
             }, node);
         }
@@ -203,9 +208,11 @@ namespace nbuFrontend {
                 if (retVal != currentFunc.retType) {
                     Type promoted = tryPromote(retVal, currentFunc.retType);
                     if (promoted == retVal) {
-                        print_error("function returned a different type from the announced value, returns : "+promoted+" instead of a "+currentFunc.retType);
+                        print_error(n.loc, "function returned a different type from the announced value, returns : "+promoted+" instead of a "+currentFunc.retType);
+                    } else {
+                        warnImplicitConversion(retVal, currentFunc.retType, locationOf(*n.expression));
                     }
-                    PromotionNode node{promoted, retVal, n.expression};
+                    PromotionNode node{.topromote = promoted, .was = retVal, .info = n.expression, .loc = locationOf(*n.expression)};
                     n.expression = arena.allocate<ASTNode>(node);
                 }
             },
@@ -220,11 +227,11 @@ namespace nbuFrontend {
                         if (promote != right) {
                             promote = tryPromote(right, left);
                             if (promote != left) {
-                                print_error("Can't compare a "+left+" to a "+right);
+                                print_error(n.loc, "Can't compare a "+left+" to a "+right);
                             }
-                            n.right = arena.allocate<ASTNode>(PromotionNode{right,promote,n.right});
+                            n.right = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = right, .info = n.right, .loc = locationOf(*n.right)});
                         }
-                        n.left = arena.allocate<ASTNode>(PromotionNode{promote,left,n.left});
+                        n.left = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = left, .info = n.left, .loc = locationOf(*n.left)});
                     }
                 }
                 else {
@@ -235,7 +242,7 @@ namespace nbuFrontend {
             },
             [this](VariableDeclareNode& n) {
                 if (scopeStack.back().contains(n.name)) {
-                    print_error("Variable "+n.name+" was already declared somewhere else");
+                    print_error(n.loc, "Variable "+n.name+" was already declared somewhere else");
                 }
                 size_t size;
                 size_t alignment;
@@ -262,9 +269,11 @@ namespace nbuFrontend {
                     if (retType != n.type) {
                         Type promote = tryPromote(retType, n.type);
                         if (promote == retType) {
-                            print_error("The variable is a "+n.type+" but tried to declare it a "+promote);
+                            print_error(n.loc, "The variable is a "+n.type+" but tried to declare it a "+promote);
+                        } else {
+                            warnImplicitConversion(retType, n.type, locationOf(*n.info));
                         }
-                        n.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, n.info});
+                        n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
                     }
                 }
             },
@@ -284,7 +293,7 @@ namespace nbuFrontend {
                     }
                 }
                 if (!found) {
-                    print_error("Variable "+n.name+" not declared inside this scope");
+                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
                 }
             },
             [this](UnaryOpNode& n) {
@@ -294,8 +303,8 @@ namespace nbuFrontend {
                     if (type_precision(*n.operand) != Type{.kind = Type::Kind::INT32}) {
                         Type promote = tryPromote(typePrecision, Type{.kind = Type::Kind::INT32});
                         if (promote == typePrecision)
-                            print_error("Can't use a ! other then for boolean expression");
-                        n.operand = arena.allocate<ASTNode>(PromotionNode{promote, typePrecision, n.operand});
+                            print_error(n.loc, "Can't use a ! other then for boolean expression");
+                        n.operand = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = typePrecision, .info = n.operand, .loc = locationOf(*n.operand)});
                     }
                 }
                 else
@@ -307,9 +316,9 @@ namespace nbuFrontend {
                 if (condType != Type{.kind = Type::Kind::INT32}) {
                     Type promote = tryPromote(condType, Type{.kind = Type::Kind::INT32});
                     if (promote == condType) {
-                        print_error("The value of the condition must be a boolean not a "+condType);
+                        print_error(n.loc, "The value of the condition must be a boolean not a "+condType);
                     }
-                    n.condition = arena.allocate<ASTNode>(PromotionNode{promote, condType, n.condition});
+                    n.condition = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = condType, .info = n.condition, .loc = locationOf(*n.condition)});
                 }
                 scopeStack.emplace_back();
                 codeSemanticAnalyses(*n.ifNode);
@@ -329,11 +338,11 @@ namespace nbuFrontend {
             },
             [this](FuncCallStmtNode& n) {
                 if (!functions.contains(n.name)) {
-                    print_error("Function "+n.name+" unknown");
+                    print_error(n.loc, "Function "+n.name+" unknown");
                 }
                 FunctionInfo func = functions[n.name];
                 if (n.callParameters.size() != func.paramType.size()) {
-                    print_error("The function "+func.name+" only take "+std::to_string(func.paramType.size())+" arguments but "+std::to_string(n.callParameters.size())+" where given");
+                    print_error(n.loc, "The function "+func.name+" only take "+std::to_string(func.paramType.size())+" arguments but "+std::to_string(n.callParameters.size())+" where given");
                 }
                 n.retType = func.retType;
                 for (unsigned int i = 0; i < func.paramType.size() && i < n.callParameters.size(); ++i) {
@@ -344,9 +353,11 @@ namespace nbuFrontend {
                     if (type != paramType) {
                         Type promote = tryPromote(paramType, type);
                         if (promote == paramType) {
-                            print_error("Expected argument type "+type+" but received a "+promote+" for parameter "+std::to_string(i));
+                            print_error(locationOf(*param), "Expected argument type "+type+" but received a "+promote+" for parameter "+std::to_string(i));
+                        } else {
+                            warnImplicitConversion(paramType, type, locationOf(*param));
                         }
-                        n.callParameters[i] = arena.allocate<ASTNode>(PromotionNode{promote, paramType, n.callParameters[i]});
+                        n.callParameters[i] = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = paramType, .info = n.callParameters[i], .loc = locationOf(*n.callParameters[i])});
                     } 
                 }
                 n.id = func.id;
@@ -359,9 +370,11 @@ namespace nbuFrontend {
                 if (retType != var.type) {
                     Type promote = tryPromote(retType, var.type);
                     if (promote == retType) {
-                        print_error("The variable is a "+var.type+" but tryed to asigne a "+promote+" to it");
+                        print_error(n.loc, "The variable is a "+var.type+" but tryed to asigne a "+promote+" to it");
+                    } else {
+                        warnImplicitConversion(retType, var.type, locationOf(*n.info));
                     }
-                    n.info = arena.allocate<ASTNode>(PromotionNode{promote, retType, n.info});
+                    n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
                 }
                 n.precision = var.type;
             },
@@ -369,7 +382,7 @@ namespace nbuFrontend {
                 codeSemanticAnalyses(*n.addr);
                 Type addrType = type_precision(*n.addr);
                 if (addrType != Type{.kind = Type::Kind::VADDR} && addrType != Type{.kind = Type::Kind::PADDR}) {
-                    print_error("The read function can only take an addresse and not a "+addrType);
+                    print_error(n.loc, "The read function can only take an addresse and not a "+addrType);
                 }
             },
             [this](writeAddrNode& n) {
@@ -377,13 +390,13 @@ namespace nbuFrontend {
                 codeSemanticAnalyses(*n.value);
                 Type addrType = type_precision(*n.addr);
                 if (addrType != Type{.kind = Type::Kind::VADDR} && addrType != Type{.kind = Type::Kind::PADDR}) {
-                    print_error("The read function can only take an addresse and not a "+addrType);
+                    print_error(n.loc, "The read function can only take an addresse and not a "+addrType);
                 }
             },
             [this](EnumAccessNode& n) {
                 std::string name = n.enumName+"::"+n.enumMember;
                 if (!globalEnumRegistry.contains(name)) {
-                    print_error("unknown enum member "+name);
+                    print_error(n.loc, "unknown enum member "+name);
                 }
             },
             [this](StructAccessNode& n) {
@@ -397,16 +410,16 @@ namespace nbuFrontend {
                     StructField{n.fieldName}
                 );
                 if (it == info.fields.end()) {
-                    print_error("Struct "+base.name+" doesn't have "+n.fieldName+" as a field");
+                    print_error(n.loc, "Struct "+base.name+" doesn't have "+n.fieldName+" as a field");
                 }
                 n.info = *it;
                 n.finalType = it->type;
             },
             [this](StructDeclNode& n) {
-                print_error("Can't declare an enum inside a function"); // will maybe be changed later though probably not
+                print_error(n.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
             },
             [this](EnumDeclNode& n) {
-                print_error("Can't declare an enum inside a function"); // will maybe be changed later though probably not
+                print_error(n.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
             },
             [this](asmNode& n) {
                 //do nothing
@@ -415,7 +428,7 @@ namespace nbuFrontend {
                 codeSemanticAnalyses(*n.info);
             },
             [this](FuncStmtNode& n) {
-                print_error("Function declaration impossible inside another function");
+                print_error(n.loc, "Function declaration impossible inside another function");
             }
         }, node);
     }
@@ -444,8 +457,8 @@ namespace nbuFrontend {
                     0
                 };
             },
-            [&](const auto&) {
-                print_error("Expression is not assignable");
+            [&](const auto& n) {
+                print_error(n.loc, "Expression is not assignable");
                 return SymboleInfo{Type{Type::Kind::INT32}, 0};
             }
         }, n);
@@ -484,7 +497,7 @@ namespace nbuFrontend {
             [this](const PromotionNode& n) {
                 return n.topromote;
             },
-            [this](const auto&) {print_error("Uh?"); return Type{.kind = Type::Kind::INT32};}
+            [this](const auto& n) {print_error(n.loc, "Uh?"); return Type{.kind = Type::Kind::INT32};}
         }, node);
     }
 
@@ -518,13 +531,86 @@ namespace nbuFrontend {
         return currentType;
     }
 
-    void Semantic::print_error(const std::string& msg) {
-        std::cerr << "Error : " << msg << std::endl;
+    bool Semantic::isLossyConversion(const Type& from, const Type& to) const {
+        if (from == to) {
+            return false;
+        }
+
+        Type source = from;
+        Type target = to;
+        if (source.kind == Type::Kind::ENUM) {
+            auto it = globalEnumRegistry.find(source.name);
+            if (it == globalEnumRegistry.end()) {
+                return false;
+            }
+            source = it->second.backing_type;
+        }
+        if (target.kind == Type::Kind::ENUM) {
+            auto it = globalEnumRegistry.find(target.name);
+            if (it == globalEnumRegistry.end()) {
+                return false;
+            }
+            target = it->second.backing_type;
+        }
+
+        auto sourceSize = typeSize.find(source.kind);
+        auto targetSize = typeSize.find(target.kind);
+        if (sourceSize == typeSize.end() || targetSize == typeSize.end()) {
+            return false;
+        }
+
+        const int sourceBytes = static_cast<int>(sourceSize->second);
+        const int targetBytes = static_cast<int>(targetSize->second);
+        if (sourceBytes <= 0 || targetBytes <= 0) {
+            return false;
+        }
+
+        const bool sourceFloat = source.kind == Type::Kind::FLOAT32 || source.kind == Type::Kind::FLOAT64;
+        const bool targetFloat = target.kind == Type::Kind::FLOAT32 || target.kind == Type::Kind::FLOAT64;
+        if (sourceFloat != targetFloat) {
+            return true;
+        }
+
+        if (!sourceFloat) {
+            const auto isSigned = [](Type::Kind kind) {
+                return kind == Type::Kind::INT8 || kind == Type::Kind::INT16 ||
+                       kind == Type::Kind::INT32 || kind == Type::Kind::INT64;
+            };
+            const auto isUnsigned = [](Type::Kind kind) {
+                return kind == Type::Kind::UINT8 || kind == Type::Kind::UINT16 ||
+                       kind == Type::Kind::UINT32 || kind == Type::Kind::UINT64;
+            };
+            if ((isSigned(source.kind) && isUnsigned(target.kind)) ||
+                (isUnsigned(source.kind) && isSigned(target.kind))) {
+                return true;
+            }
+        }
+
+        return targetBytes < sourceBytes;
+    }
+
+    void Semantic::warnImplicitConversion(const Type& from, const Type& to, const SourceLocation& location) {
+        if (!isLossyConversion(from, to)) {
+            return;
+        }
+        print_warning(location, "implicit conversion from " + type_to_str(from) + " to " + type_to_str(to) + " may lose information");
+    }
+
+    void Semantic::print_error(const SourceLocation& location, const std::string& msg) {
+        if (diagnostics != nullptr) {
+            diagnostics->error(location, msg);
+        } else {
+            std::cerr << "Error : " << msg << " (" << location.line << ":" << location.column << ")" << std::endl;
+        }
         ++errorNumber;
     }
 
-    void Semantic::print_warning(const std::string& msg) {
-        std::cerr << "Warning : " << msg << std::endl;
+    void Semantic::print_warning(const SourceLocation& location, const std::string& msg) {
+        if (diagnostics != nullptr) {
+            diagnostics->warning(location, msg);
+        } else {
+            std::cerr << "Warning : " << msg << " (" << location.line << ":" << location.column << ")" << std::endl;
+        }
         ++warningNumber;
     }
 }

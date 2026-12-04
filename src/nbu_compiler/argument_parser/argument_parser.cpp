@@ -7,6 +7,8 @@
 #include <iostream>
 #include <ostream>
 #include <algorithm>
+#include <cstdlib>
+#include <stdexcept>
 
 namespace ArgumentParser
 {
@@ -49,7 +51,10 @@ namespace ArgumentParser
     }
 
     void ArgumentParserBuilder::addSimpleArgument(const std::string& name, const std::string &description, ArgumentType argument) {
-        arguments.emplace_back(name,"<"+name+">",description,argument,true,baseValues[argument],std::list<ArgumentValue>()); 
+        if (std::ranges::any_of(arguments, [](const Argument& arg) { return arg.is_simple_value; })) {
+            throw std::logic_error("Only one simple argument can be defined");
+        }
+        arguments.emplace_back(name,"<"+name+">",description,argument,true,baseValues[argument],std::list<ArgumentValue>());
     }
 
     ArgumentParser ArgumentParserBuilder::build()
@@ -63,11 +68,46 @@ namespace ArgumentParser
     {
         std::unordered_map<std::string, ArgumentValue> ret;
 
-        for (int i = 0; i < argc; i++)
+        const auto simpleArgument = std::ranges::find_if(arguments, [](const Argument& arg) {
+            return arg.is_simple_value;
+        });
+        if (simpleArgument != arguments.end()) {
+            ret[simpleArgument->shortV] = ArgumentList();
+        }
+
+        for (int i = 1; i < argc; i++)
         {
-            std::string arg = argv[i];
+            const std::string arg = argv[i];
+
+            if (!arg.empty() && arg[0] != '-')
+            {
+                if (simpleArgument == arguments.end()) continue;
+
+                ArgumentValue value;
+                switch (simpleArgument->type)
+                {
+                    case ArgumentType::STRING:
+                        value = arg;
+                        break;
+                    case ArgumentType::INTEGER:
+                        value = std::stoi(arg);
+                        break;
+                    case ArgumentType::FLOAT:
+                        value = std::stof(arg);
+                        break;
+                    case ArgumentType::BOOLEAN:
+                        value = arg == "true" || arg == "1";
+                        break;
+                    case ArgumentType::HELP:
+                        break;
+                }
+                if (!ifValueInList(simpleArgument->possibleValues, value)) throw std::logic_error("Value is not inside the possible values");
+                std::get<ArgumentList>(ret[simpleArgument->shortV]).push_back(value);
+                continue;
+            }
+
             auto itv = std::find(arguments.begin(), arguments.end(), arg);
-            if (itv == arguments.end()) continue;
+            if (itv == arguments.end() || itv->is_simple_value) continue;
             if (itv->type == ArgumentType::HELP)
             {
                 for (Argument& argHelp : arguments)
@@ -76,9 +116,8 @@ namespace ArgumentParser
                 }
                 std::exit(EXIT_SUCCESS);
             }
-            if (itv->is_simple_value) {
-                ret[itv->shortV] = arg;
-                continue;
+            if (itv->type != ArgumentType::BOOLEAN && i + 1 >= argc) {
+                throw std::runtime_error("Missing value for " + itv->shortV);
             }
             switch (itv->type)
             {
@@ -112,6 +151,7 @@ namespace ArgumentParser
         }
         for (auto arg : arguments)
         {
+            if (arg.is_simple_value) continue;
             if (!ret.contains(arg.shortV) && arg.type != ArgumentType::HELP) ret[arg.shortV] = arg.defaultValue;
         }
 
@@ -125,9 +165,6 @@ namespace ArgumentParser
 
     bool Argument::operator==(const std::string& s) const
     {
-        if (s[0] != '-' && longV[0] == '<') {
-            return true;
-        }
         return shortV == s || longV == s;
     }
 }

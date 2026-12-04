@@ -8,6 +8,7 @@
 #include <variant>
 #include <string>
 #include <cstdint>
+#include <exception>
 
 namespace nbuFrontend {
     using ASTNode = std::variant<
@@ -34,17 +35,25 @@ namespace nbuFrontend {
     >;
 
     std::ostream& operator<<(std::ostream& os, const ASTNode&);
+    SourceLocation locationOf(const ASTNode& node);
+
+    struct ParseAbort : std::exception {
+        const char* what() const noexcept override { return "parse error"; }
+    };
 
     struct Int32LiteralNode {
         int32_t value;
+        SourceLocation loc;
     };
 
     struct Float32LiteralNode {
         float value;
+        SourceLocation loc;
     };
 
     struct ReturnStmtNode {
         ASTNode* expression;
+        SourceLocation loc;
     };
 
     struct BinaryOpNode {
@@ -52,6 +61,7 @@ namespace nbuFrontend {
         Type precision;
         ASTNode* left;
         ASTNode* right;
+        SourceLocation loc;
     };
 
     struct VariableDeclareNode {
@@ -59,28 +69,33 @@ namespace nbuFrontend {
         Type type;
         ASTNode* info;
         SymboleInfo vInfo;
+        SourceLocation loc;
     };
 
     struct VariableAccessNode {
         std::string name; 
         Type precision;
         SymboleInfo info;
+        SourceLocation loc;
     };
 
     struct UnaryOpNode {
         TokenType op;
         Type precision;
         ASTNode* operand;
+        SourceLocation loc;
     };
 
     struct IfStmtNode {
         ASTNode* condition;
         ASTNode* ifNode;
         ASTNode* elseNode;
+        SourceLocation loc;
     };
 
     struct BlockStmtNode {
         std::vector<ASTNode*> codes;
+        SourceLocation loc;
     };
 
     struct FuncStmtNode {
@@ -89,6 +104,7 @@ namespace nbuFrontend {
         std::vector<ASTNode*> parameters;
         ASTNode* code;
         size_t id;
+        SourceLocation loc;
     };
 
     struct FuncCallStmtNode {
@@ -96,6 +112,7 @@ namespace nbuFrontend {
         std::vector<ASTNode*> callParameters;
         Type retType;
         size_t id;
+        SourceLocation loc;
     };
 
     struct VariableModNode {
@@ -103,42 +120,50 @@ namespace nbuFrontend {
         ASTNode* info;
         Type precision;
         SymboleInfo vInfo;
+        SourceLocation loc;
     };
 
     struct PromotionNode {
         Type topromote;
         Type was;
         ASTNode* info;
+        SourceLocation loc;
     };
 
     struct readAddrNode {
         ASTNode* addr;
         int8_t quantity;
+        SourceLocation loc;
     };
 
     struct writeAddrNode {
         ASTNode* addr;
         int8_t quantity;
         ASTNode* value;
+        SourceLocation loc;
     };
 
     struct asmNode {
         std::string rawAsm;
+        SourceLocation loc;
     };
 
     struct EnumDeclNode {
         std::string name;
         std::vector<std::pair<std::string, int>> members;
+        SourceLocation loc;
     };
 
     struct EnumAccessNode {
         std::string enumName;
         std::string enumMember;
+        SourceLocation loc;
     };
 
     struct StructDeclNode {
         std::string structName;
         std::vector<std::pair<std::string,Type>> fields; // temporary until I find a better way to have preinitialized values
+        SourceLocation loc;
     };
     
     struct StructAccessNode {
@@ -147,6 +172,7 @@ namespace nbuFrontend {
         ASTNode* firstPart;
         std::string fieldName;
         StructField info;
+        SourceLocation loc;
     };
 
     enum Precedence {
@@ -169,24 +195,26 @@ namespace nbuFrontend {
         public:
         std::vector<ASTNode> parse();
         Parser(const std::vector<Token>& tokens);
+        Parser(const std::vector<Token>& tokens, DiagnosticEngine& diagnostics);
         
         private:
         Parser();
         const std::vector<Token>& tokens;
         unsigned int cursor;
+        DiagnosticEngine* diagnostics = nullptr;
 
         inline const Token& peek();
         Token consume(TokenType expected);
         [[noreturn]] void print_error(const std::string& msg);
         ASTNode parse_sentence();
         ASTNode parse_identifier_sentence();
-        ASTNode parse_function_call(const std::string& name);
+        ASTNode parse_function_call(const std::string& name, const SourceLocation& loc);
         ASTNode parse_return_sentence();
         ASTNode parse_variable_sentence();
-        ASTNode parse_variable_sentence(const std::string& name, Type type);
+        ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc);
         ASTNode parse_if_sentence();
         ASTNode parse_block();
-        ASTNode parse_function(const std::string& name, Type retValue);
+        ASTNode parse_function(const std::string& name, Type retValue, const SourceLocation& loc);
         ASTNode parse_parameter();
         ASTNode parse_expression(int precedence);
         ASTNode parse_primary();

@@ -52,6 +52,12 @@ bool irFloat(nbuIR::Type type) {
     return type == nbuIR::Type::F32 || type == nbuIR::Type::F64;
 }
 
+bool isComparison(nbuIR::Op op) {
+    return op == nbuIR::Op::CMP || op == nbuIR::Op::NE ||
+           op == nbuIR::Op::LT || op == nbuIR::Op::LTE ||
+           op == nbuIR::Op::GT || op == nbuIR::Op::GTE;
+}
+
 std::string memSize(int bytes) {
     switch (bytes) {
         case 1: return "byte";
@@ -460,16 +466,50 @@ private:
         }
     }
 
-    void emitCmp(const std::string& dst, const IRInst& inst) {
-        if (irFloat(inst.lf.valueType) || irFloat(inst.rf.valueType)) {
-            const int bytes = irSize(inst.lf.valueType);
+    void emitComparison(const std::string& dst, const IRInst& inst) {
+        const nbuIR::Type type =
+            inst.lf.valueType != nbuIR::Type::V ? inst.lf.valueType : inst.rf.valueType;
+        const std::string dst8 = regFor(dst, 1);
+
+        if (irFloat(type)) {
+            const int bytes = irSize(type);
             const std::string lf = operandReg(inst.lf, "rax");
             const std::string rf = operandReg(inst.rf, "rdx");
             out << "    xor " << regFor(dst, 4) << ", " << regFor(dst, 4) << "\n";
             out << "    " << (bytes == 4 ? "movd" : "movq") << " xmm0, " << regFor(lf, bytes) << "\n";
             out << "    " << (bytes == 4 ? "movd" : "movq") << " xmm1, " << regFor(rf, bytes) << "\n";
             out << "    " << (bytes == 4 ? "ucomiss" : "ucomisd") << " xmm0, xmm1\n";
-            out << "    sete " << regFor(dst, 1) << "\n";
+
+            switch (inst.op) {
+                case nbuIR::Op::CMP:
+                    out << "    sete " << dst8 << "\n";
+                    out << "    setnp cl\n";
+                    out << "    and " << dst8 << ", cl\n";
+                    break;
+                case nbuIR::Op::NE:
+                    out << "    setne " << dst8 << "\n";
+                    out << "    setp cl\n";
+                    out << "    or " << dst8 << ", cl\n";
+                    break;
+                case nbuIR::Op::LT:
+                    out << "    setb " << dst8 << "\n";
+                    out << "    setnp cl\n";
+                    out << "    and " << dst8 << ", cl\n";
+                    break;
+                case nbuIR::Op::LTE:
+                    out << "    setbe " << dst8 << "\n";
+                    out << "    setnp cl\n";
+                    out << "    and " << dst8 << ", cl\n";
+                    break;
+                case nbuIR::Op::GT:
+                    out << "    seta " << dst8 << "\n";
+                    break;
+                case nbuIR::Op::GTE:
+                    out << "    setae " << dst8 << "\n";
+                    break;
+                default:
+                    break;
+            }
             return;
         }
 
@@ -477,7 +517,19 @@ private:
         const std::string rf = operandReg(inst.rf, "rdx");
         out << "    xor " << regFor(dst, 4) << ", " << regFor(dst, 4) << "\n";
         out << "    cmp " << regFor(lf, 8) << ", " << regFor(rf, 8) << "\n";
-        out << "    sete " << regFor(dst, 1) << "\n";
+
+        const bool sign = irSigned(type);
+        const char* setcc = "sete";
+        switch (inst.op) {
+            case nbuIR::Op::CMP: setcc = "sete"; break;
+            case nbuIR::Op::NE: setcc = "setne"; break;
+            case nbuIR::Op::LT: setcc = sign ? "setl" : "setb"; break;
+            case nbuIR::Op::LTE: setcc = sign ? "setle" : "setbe"; break;
+            case nbuIR::Op::GT: setcc = sign ? "setg" : "seta"; break;
+            case nbuIR::Op::GTE: setcc = sign ? "setge" : "setae"; break;
+            default: break;
+        }
+        out << "    " << setcc << " " << dst8 << "\n";
     }
 
     void emitDiv(const std::string& dst, const IRInst& inst) {
@@ -545,8 +597,8 @@ private:
             return;
         }
 
-        if (inst.op == nbuIR::Op::CMP) {
-            emitCmp(dst, inst);
+        if (isComparison(inst.op)) {
+            emitComparison(dst, inst);
             return;
         }
 

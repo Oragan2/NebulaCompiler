@@ -1,7 +1,10 @@
 #ifndef LEXER_HPP
 #define LEXER_HPP
 
+#include "../diagnostics/diagnostics.h"
+
 #include <fstream>
+#include <istream>
 #include <vector>
 #include <string>
 
@@ -70,9 +73,13 @@ namespace nbuFrontend {
         Token(TokenType token, unsigned int col, unsigned int li) : Token{token, "", col, li} {}
     }; 
 
+    inline SourceLocation tokenLocation(const Token& token) {
+        return SourceLocation{token.line, token.column, static_cast<unsigned int>(token.val.empty() ? 1 : token.val.size())};
+    }
+
     enum class State { START, TEXT, NUMBER };
 
-    std::vector<Token> lexer(std::ifstream& file);
+    std::vector<Token> lexer(std::istream& file);
     std::ostream& operator<<(std::ostream& os, TokenType token); 
     std::string operator+(const std::string& str, TokenType token);
     std::string token_to_str(TokenType token);

@@ -7,7 +7,7 @@ using namespace nbuFrontend;
 TEST(SemanticTest, ValidProgramProducesZeroErrors) {
     auto nodes = nbuTest::parseSource(R"(
         float32 g = 1.5;
-        uint32 inc(uint32 x) {
+        int32 inc(int32 x) {
             return x + 1;
         }
         int32 main() {
@@ -22,6 +22,20 @@ TEST(SemanticTest, ValidProgramProducesZeroErrors) {
     EXPECT_EQ(warnings, 0);
     EXPECT_TRUE(sem.getGlobals().contains("g"));
     EXPECT_EQ(sem.getGlobals().at("g").type.kind, Type::Kind::FLOAT32);
+}
+
+TEST(SemanticTest, WarnsOnImplicitConversion) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32 signedValue = 1;
+            uint32 unsignedValue = signedValue;
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+    EXPECT_GE(warnings, 1);
 }
 
 TEST(SemanticTest, ResolvesFunctionCallArguments) {

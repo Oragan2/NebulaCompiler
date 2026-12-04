@@ -12,7 +12,13 @@
 
 namespace ArgumentParser
 {
-    using ArgumentValue = std::variant<std::string,int,float,bool>;
+    struct ArgumentValue;
+    using ArgumentList = std::list<ArgumentValue>;
+
+    struct ArgumentValue : std::variant<std::string, int, float, bool, ArgumentList>
+    {
+        using std::variant<std::string, int, float, bool, ArgumentList>::variant;
+    };
 
     enum class ArgumentType
     {
