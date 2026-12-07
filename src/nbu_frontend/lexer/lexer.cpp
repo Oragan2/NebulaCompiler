@@ -53,7 +53,9 @@ namespace nbuFrontend {
       {"enum", TokenType::ENUM},
       {"struct", TokenType::STRUCT},
       {"::", TokenType::DOUBLEDOT},
-      {"void", TokenType::VOID}
+      {"void", TokenType::VOID},
+      {"for", TokenType::FOR},
+      {"while", TokenType::WHILE},
   };
 
   std::ostream &operator<<(std::ostream &os, TokenType token) {
@@ -167,6 +169,10 @@ namespace nbuFrontend {
       return "::";
     case TokenType::VOID:
       return "void";
+    case TokenType::FOR:
+      return "for";
+    case TokenType::WHILE:
+      return "while";
     default:
       return "TODO";
     }

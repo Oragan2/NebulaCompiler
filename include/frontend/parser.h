@@ -30,7 +30,8 @@ namespace nbuFrontend {
         struct EnumDeclNode,
         struct EnumAccessNode,
         struct StructDeclNode,
-        struct StructAccessNode
+        struct StructAccessNode,
+        struct LoopNode
     >;
 
     std::ostream& operator<<(std::ostream& os, const ASTNode&);
@@ -174,6 +175,14 @@ namespace nbuFrontend {
         SourceLocation loc;
     };
 
+    struct LoopNode {
+        ASTNode* condition;
+        ASTNode* body;
+        ASTNode* initField;
+        ASTNode* EndLoopLine;
+        SourceLocation loc;
+    };
+
     enum Precedence {
         LOWEST,
         LOGICAL_OR,
@@ -205,13 +214,15 @@ namespace nbuFrontend {
         inline const Token& peek();
         Token consume(TokenType expected);
         [[noreturn]] void print_error(const std::string& msg);
-        ASTNode parse_sentence();
-        ASTNode parse_identifier_sentence();
+        ASTNode parse_sentence(bool consumeSemicolon = true);
+        ASTNode parse_identifier_sentence(bool consumeSemicolon = true);
         ASTNode parse_function_call(const std::string& name, const SourceLocation& loc);
-        ASTNode parse_return_sentence();
-        ASTNode parse_variable_sentence();
+        ASTNode parse_return_sentence(bool consumeSemicolon = true);
+        ASTNode parse_variable_sentence(bool consumeSemicolon = true);
         ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc);
         ASTNode parse_if_sentence();
+        ASTNode parse_while_sentence();
+        ASTNode parse_for_sentence();
         ASTNode parse_block();
         ASTNode parse_function(const std::string& name, Type retValue, const SourceLocation& loc);
         ASTNode parse_parameter();

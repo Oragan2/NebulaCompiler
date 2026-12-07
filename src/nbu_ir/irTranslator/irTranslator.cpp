@@ -61,6 +61,7 @@ namespace nbuIR
                        [&](const nbuFrontend::BlockStmtNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::ReturnStmtNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::IfStmtNode& node) { TranslateStmt(node); },
+                       [&](const nbuFrontend::LoopNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::writeAddrNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::VariableDeclareNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::EnumDeclNode&) {},
@@ -108,6 +109,55 @@ namespace nbuIR
             TranslateStmt(*n.code);
         currentBlock = nullptr;
         currentFunc = nullptr;
+    }
+
+    void IRTranslator::TranslateStmt(const nbuFrontend::LoopNode &n) {
+        const unsigned int currentCounter = blockCounter++;
+        const std::string conditionLabel = "LOOP_COND_" + std::to_string(currentCounter);
+        const std::string bodyLabel = "LOOP_BODY_" + std::to_string(currentCounter);
+        const std::string updateLabel = "LOOP_UPDATE_" + std::to_string(currentCounter);
+        const std::string endLabel = "LOOP_END_" + std::to_string(currentCounter);
+
+        if (n.initField != nullptr)
+            TranslateStmt(*n.initField);
+        emitJMP(makeBLable(conditionLabel));
+
+        IRBlock& conditionBlock = currentFunc->blocks.emplace_back();
+        conditionBlock.label = conditionLabel;
+        currentBlock = &conditionBlock;
+
+        Val condition = TranslateExpr(*n.condition);
+        bool plainCondition = currentBlock->instructions.empty() ||
+                              currentBlock->instructions.back().op != Op::CMP;
+        if (plainCondition) {
+            Val tmp = makeTemp(Type::I32);
+            emitBinary(nbuFrontend::TokenType::EQUALEQUAL, tmp, condition,
+                       Val(static_cast<int64_t>(0), Type::I32));
+        }
+        if (plainCondition)
+            emitJNZ(makeBLable(bodyLabel));
+        else
+            emitJE(makeBLable(bodyLabel));
+        emitJMP(makeBLable(endLabel));
+
+        IRBlock& bodyBlock = currentFunc->blocks.emplace_back();
+        bodyBlock.label = bodyLabel;
+        currentBlock = &bodyBlock;
+        if (n.body != nullptr)
+            TranslateStmt(*n.body);
+        emitJMP(makeBLable(n.EndLoopLine != nullptr ? updateLabel : conditionLabel));
+
+        if (n.EndLoopLine != nullptr) {
+            IRBlock& updateBlock = currentFunc->blocks.emplace_back();
+            updateBlock.label = updateLabel;
+            currentBlock = &updateBlock;
+            TranslateStmt(*n.EndLoopLine);
+            emitJMP(makeBLable(conditionLabel));
+        }
+
+        IRBlock& endBlock = currentFunc->blocks.emplace_back();
+        endBlock.label = endLabel;
+        currentBlock = &endBlock;
     }
 
     void IRTranslator::TranslateStmt(const nbuFrontend::IfStmtNode& n)

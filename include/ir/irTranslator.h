@@ -20,6 +20,7 @@ namespace nbuIR {
         void TranslateStmt(const nbuFrontend::ReturnStmtNode& n);
         void TranslateStmt(const nbuFrontend::writeAddrNode& n);
         void TranslateStmt(const nbuFrontend::VariableDeclareNode& n);
+        void TranslateStmt(const nbuFrontend::LoopNode& n);
 
         Val TranslateExpr(const nbuFrontend::ASTNode& n);
         Val translateAddr(const nbuFrontend::ASTNode& n);

@@ -245,3 +245,50 @@ TEST(IRTest, WriteAndReadAddrSetIsAddrFlag) {
     EXPECT_EQ(insts[5].lf.type, nbuIR::Val::Type::TEMP);
     EXPECT_TRUE(insts[5].lf.isAddr);
 }
+
+TEST(IRTest, ForLoopGeneratesConditionBodyAndUpdateBlocks) {
+    const std::string src = R"(
+        int32 main() {
+            int32 sum = 0;
+            for (int32 i = 0; i < 3; i = i + 1) {
+                sum = sum + i;
+            }
+            return sum;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& blocks = prog.functions[0].blocks;
+    ASSERT_EQ(blocks.size(), 5u);
+    EXPECT_EQ(blocks[0].label, "ENTRY");
+    EXPECT_EQ(blocks[1].label, "LOOP_COND_0");
+    EXPECT_EQ(blocks[2].label, "LOOP_BODY_0");
+    EXPECT_EQ(blocks[3].label, "LOOP_UPDATE_0");
+    EXPECT_EQ(blocks[4].label, "LOOP_END_0");
+
+    ASSERT_FALSE(blocks[0].instructions.empty());
+    EXPECT_EQ(blocks[0].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[0].instructions.back().lf.name, "LOOP_COND_0");
+
+    bool branchesToBody = false;
+    bool branchesToEnd = false;
+    for (const auto& inst : blocks[1].instructions) {
+        if ((inst.op == nbuIR::Op::JNZ || inst.op == nbuIR::Op::JZ) &&
+            inst.lf.name == "LOOP_BODY_0") {
+            branchesToBody = true;
+        }
+        if (inst.op == nbuIR::Op::JMP && inst.lf.name == "LOOP_END_0") {
+            branchesToEnd = true;
+        }
+    }
+    EXPECT_TRUE(branchesToBody);
+    EXPECT_TRUE(branchesToEnd);
+
+    ASSERT_FALSE(blocks[2].instructions.empty());
+    EXPECT_EQ(blocks[2].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[2].instructions.back().lf.name, "LOOP_UPDATE_0");
+
+    ASSERT_FALSE(blocks[3].instructions.empty());
+    EXPECT_EQ(blocks[3].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[3].instructions.back().lf.name, "LOOP_COND_0");
+}

@@ -59,7 +59,9 @@ namespace nbuFrontend {
         DOT, //done
         DOUBLEDOT, //done
         VOID, //done
-        EOFTOKEN //done
+        EOFTOKEN, //done
+        FOR,
+        WHILE,
     };
 
     struct Token {

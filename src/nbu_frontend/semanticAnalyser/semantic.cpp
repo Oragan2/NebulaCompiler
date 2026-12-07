@@ -278,23 +278,21 @@ namespace nbuFrontend {
                 }
             },
             [this](VariableAccessNode& n) {
-                char found = 0;
                 for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    if (it->contains(n.name) || globalSymbolTable.contains(n.name)) {
-                        found = 1;
-                        if (it->contains(n.name)) {
-                            n.precision = it->at(n.name).type;
-                            n.info = it->at(n.name);
-                        }
-                        else {
-                            n.precision = globalSymbolTable[n.name].type;
-                            n.info = globalSymbolTable[n.name];
-                        }
+                    const auto found = it->find(n.name);
+                    if (found != it->end()) {
+                        n.precision = found->second.type;
+                        n.info = found->second;
+                        return;
                     }
                 }
-                if (!found) {
-                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+                const auto global = globalSymbolTable.find(n.name);
+                if (global != globalSymbolTable.end()) {
+                    n.precision = global->second.type;
+                    n.info = global->second;
+                    return;
                 }
+                print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
             },
             [this](UnaryOpNode& n) {
                 codeSemanticAnalyses(*n.operand);
@@ -429,6 +427,18 @@ namespace nbuFrontend {
             },
             [this](FuncStmtNode& n) {
                 print_error(n.loc, "Function declaration impossible inside another function");
+            },
+            [this](LoopNode& n) {
+                scopeStack.emplace_back();
+                if (n.initField != nullptr)
+                    codeSemanticAnalyses(*n.initField);
+                if (n.condition != nullptr)
+                    codeSemanticAnalyses(*n.condition);
+                if (n.body != nullptr)
+                    codeSemanticAnalyses(*n.body);
+                if (n.EndLoopLine != nullptr)
+                    codeSemanticAnalyses(*n.EndLoopLine);
+                scopeStack.pop_back();
             }
         }, node);
     }
@@ -436,13 +446,14 @@ namespace nbuFrontend {
     SymboleInfo Semantic::resolveVariable(const ASTNode& n) {
         return std::visit(overloads {
             [&](const VariableAccessNode& n) {
-                bool found = false;
                 for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    if (it->contains(n.name))
-                        return it->at(n.name);
-                if (globalSymbolTable.contains(n.name))
-                    return globalSymbolTable[n.name];
+                    const auto found = it->find(n.name);
+                    if (found != it->end())
+                        return found->second;
                 }
+                const auto global = globalSymbolTable.find(n.name);
+                if (global != globalSymbolTable.end())
+                    return global->second;
                 return SymboleInfo{Type{Type::Kind::INT32}, 0};
             },
             [&](const StructAccessNode& n) {

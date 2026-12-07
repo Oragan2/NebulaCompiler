@@ -24,6 +24,58 @@ TEST(SemanticTest, ValidProgramProducesZeroErrors) {
     EXPECT_EQ(sem.getGlobals().at("g").type.kind, Type::Kind::FLOAT32);
 }
 
+TEST(SemanticTest, ForLoopVariableIsVisibleInsideLoop) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            for (int32 i = 0; i < 10; i = i + 1;) {
+                int32 value = i;
+            }
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+    EXPECT_EQ(warnings, 0);
+}
+
+TEST(SemanticTest, ForLoopVariableIsNotVisibleAfterLoop) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            for (int32 i = 0; i < 3; i = i + 1;) {
+            }
+            return i;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_GE(errors, 1);
+}
+
+TEST(SemanticTest, ForLoopVariableShadowsOuterVariable) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int64 i = 99;
+            for (int32 i = 0; i < 3; i = i + 1;) {
+                int32 value = i;
+            }
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+
+    const auto& mainFn = std::get<FuncStmtNode>(sem.getNodes()[0]);
+    const auto& block = std::get<BlockStmtNode>(*mainFn.code);
+    const auto& loop = std::get<LoopNode>(*block.codes[1]);
+    const auto& loopBody = std::get<BlockStmtNode>(*loop.body);
+    const auto& valueDecl = std::get<VariableDeclareNode>(*loopBody.codes[0]);
+    const auto& access = std::get<VariableAccessNode>(*valueDecl.info);
+    EXPECT_EQ(access.precision.kind, Type::Kind::INT32);
+    EXPECT_EQ(access.info.type.kind, Type::Kind::INT32);
+}
+
 TEST(SemanticTest, WarnsOnImplicitConversion) {
     auto nodes = nbuTest::parseSource(R"(
         int32 main() {

@@ -94,3 +94,26 @@ TEST(ParserTest, ParsesIfElseAndFunctionCalls) {
     EXPECT_EQ(call.name, "foo");
     EXPECT_EQ(call.callParameters.size(), 1u);
 }
+
+TEST(ParserTest, ParsesForLoopWithoutTrailingUpdateSemicolon) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            for (int32 i = 0; i < 3; i = i + 1) {
+            }
+            return 0;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 1u);
+    const auto& fn = std::get<FuncStmtNode>(nodes[0]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 2u);
+    ASSERT_TRUE(std::holds_alternative<LoopNode>(*block.codes[0]));
+
+    const auto& loop = std::get<LoopNode>(*block.codes[0]);
+    ASSERT_NE(loop.initField, nullptr);
+    ASSERT_NE(loop.condition, nullptr);
+    ASSERT_NE(loop.EndLoopLine, nullptr);
+    ASSERT_TRUE(std::holds_alternative<VariableDeclareNode>(*loop.initField));
+    EXPECT_EQ(std::get<VariableDeclareNode>(*loop.initField).name, "i");
+    ASSERT_TRUE(std::holds_alternative<VariableModNode>(*loop.EndLoopLine));
+}

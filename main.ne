@@ -44,6 +44,9 @@ int32 main() {
     write32(data,32);
     x = read32(data);
     float32 fl = cart;
+    for (int32 i = 0; i < 3; i = i+1) {
+        test(i);
+    }
     asm {
         xor rax, rax
     }

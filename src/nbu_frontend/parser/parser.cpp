@@ -53,7 +53,8 @@ namespace nbuFrontend {
             [&](const EnumDeclNode& n) {os << "enum";},
             [&](const EnumAccessNode& n) {os << "enumAcc";},
             [&](const StructDeclNode& n) {os << "struct";},
-            [&](const StructAccessNode& n) {os << "structAcc";}
+            [&](const StructAccessNode& n) {os << "structAcc";},
+            [&](const LoopNode& n) {os << "loop";},
         },node);
         return os;
     }
@@ -67,15 +68,19 @@ namespace nbuFrontend {
         print_error((std::string)"received "+peek().type+" Expected "+expected);
     }
 
-    ASTNode Parser::parse_sentence() {
+    ASTNode Parser::parse_sentence(bool consumeSemicolon) {
         if (peek().type == TokenType::RETURN) 
-            return parse_return_sentence();        
+            return parse_return_sentence(consumeSemicolon);
         else if (typeTable.contains(peek().val)) 
-            return parse_variable_sentence();
+            return parse_variable_sentence(consumeSemicolon);
         else if (peek().type == TokenType::IF)
             return parse_if_sentence();
+        else if (peek().type == TokenType::WHILE)
+            return parse_while_sentence();
+        else if (peek().type == TokenType::FOR)
+            return parse_for_sentence();
         else if (peek().type == TokenType::IDENTIFIER)
-            return parse_identifier_sentence();
+            return parse_identifier_sentence(consumeSemicolon);
         else if (peek().type == TokenType::ASM)
             return parse_asm();
         else {
@@ -108,7 +113,7 @@ namespace nbuFrontend {
         return ret;
     }
 
-    ASTNode Parser::parse_identifier_sentence() {
+    ASTNode Parser::parse_identifier_sentence(bool consumeSemicolon) {
         Token info = peek();
         if (readWriteNameTable.contains(info.val)) {
             consume(TokenType::IDENTIFIER);
@@ -120,7 +125,8 @@ namespace nbuFrontend {
                 ret.quantity = std::stoi(info.val.data()+4)/8;
                 ret.addr = arena.allocate<ASTNode>(addr);
                 consume(TokenType::RPARAM);
-                consume(TokenType::SEMICOLON);
+                if (consumeSemicolon)
+                    consume(TokenType::SEMICOLON);
                 return ret;
             }
             else {
@@ -131,7 +137,8 @@ namespace nbuFrontend {
                 consume(TokenType::COMMA);
                 ret.value = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
                 consume(TokenType::RPARAM);
-                consume(TokenType::SEMICOLON);
+                if (consumeSemicolon)
+                    consume(TokenType::SEMICOLON);
                 return ret;
             }
         }
@@ -139,7 +146,8 @@ namespace nbuFrontend {
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
             ASTNode ret = parse_function_call(info.val, tokenLocation(info));
-            consume(TokenType::SEMICOLON);
+            if (consumeSemicolon)
+                consume(TokenType::SEMICOLON);
             return ret;
         }
         if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT) {
@@ -149,7 +157,8 @@ namespace nbuFrontend {
             consume(TokenType::EQUAL);
             ASTNode expr = parse_expression(Precedence::LOWEST);
             ret.info = arena.allocate<ASTNode>(expr);
-            consume(TokenType::SEMICOLON);
+            if (consumeSemicolon)
+                consume(TokenType::SEMICOLON);
             return ret;
         }
         else 
@@ -180,6 +189,41 @@ namespace nbuFrontend {
         return ret;
     }
 
+    ASTNode Parser::parse_while_sentence() {
+        LoopNode ret;
+        ret.loc = tokenLocation(peek());
+        consume(TokenType::WHILE);
+        consume(TokenType::LPARAM);
+        ASTNode condition = parse_expression(Precedence::LOWEST);
+        ret.condition = arena.allocate<ASTNode>(condition);
+        consume(TokenType::RPARAM);
+        ASTNode block = parse_block();
+        ret.body = arena.allocate<ASTNode>(block);
+        ret.EndLoopLine = nullptr;
+        ret.initField = nullptr;
+        return ret;
+    }
+
+    ASTNode Parser::parse_for_sentence() {
+        LoopNode ret;
+        ret.loc = tokenLocation(peek());
+        consume(TokenType::FOR);
+        consume(TokenType::LPARAM);
+        ASTNode init = parse_sentence();
+        ret.initField = arena.allocate<ASTNode>(init);
+        ASTNode cond = parse_expression(Precedence::LOWEST);
+        consume(TokenType::SEMICOLON);
+        ret.condition = arena.allocate<ASTNode>(cond);
+        ASTNode finish = parse_sentence(false);
+        ret.EndLoopLine = arena.allocate<ASTNode>(finish);
+        if (peek().type == TokenType::SEMICOLON)
+            consume(TokenType::SEMICOLON);
+        consume(TokenType::RPARAM);
+        ASTNode block = parse_block();
+        ret.body = arena.allocate<ASTNode>(block);
+        return ret;
+    }
+
     ASTNode Parser::parse_block() {
         BlockStmtNode ret;
         ret.loc = tokenLocation(peek());
@@ -191,7 +235,7 @@ namespace nbuFrontend {
         return ret;
     }
 
-    ASTNode Parser::parse_variable_sentence() {
+    ASTNode Parser::parse_variable_sentence(bool consumeSemicolon) {
         VariableDeclareNode ret = (VariableDeclareNode){.type = typeTable[peek().val]};
         consume(peek().type);
         std::string name = peek().val; 
@@ -206,16 +250,18 @@ namespace nbuFrontend {
         else 
             ret.info = nullptr;
 
-        consume(TokenType::SEMICOLON);
+        if (consumeSemicolon)
+            consume(TokenType::SEMICOLON);
 
         return ret;
     }
 
-    ASTNode Parser::parse_return_sentence() {
+    ASTNode Parser::parse_return_sentence(bool consumeSemicolon) {
         const SourceLocation loc = tokenLocation(peek());
         consume(TokenType::RETURN);
         ASTNode expr = parse_expression(Precedence::LOWEST);
-        consume(TokenType::SEMICOLON);
+        if (consumeSemicolon)
+            consume(TokenType::SEMICOLON);
         return ReturnStmtNode{arena.allocate<ASTNode>(expr), loc};
     }
 
