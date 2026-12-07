@@ -1,6 +1,6 @@
 # NebulaCompiler
 
-NebulaCompiler is a systems programming language inspired by C and C++, designed for operating systems, kernels, and other low-level software where direct hardware access and predictable behavior are important.
+Nebula is a systems programming language inspired by C and C++, designed for operating systems, kernels, and other low-level software where direct hardware access and predictable behavior are important.
 
 ## Current Status
 
@@ -42,10 +42,10 @@ make
 ## Usage
 
 ```bash
-nbu program.ne
+nbu program.ne -o program
 ```
 
-which generates NASM assembly that can be assembled and linked.
+It needs NASM to function, it handles the calling of NASM and the proper linking program to link when compiling directly, use -S to see the asm generated and -c to only get an object file
 
 See [Documentation of the compiler](https://oragan2.github.io/nebula-doc/Compiler.html)
 
@@ -60,7 +60,7 @@ enum State {
 
 struct Process {
     uint32 pid,
-    State state
+    State state,
 }
 
 uint32 nextPid = 0;
@@ -94,10 +94,12 @@ while remaining familiar to developers with experience in C and C++.
 - [x] Structs
 - [x] Enums
 - [x] Function declarations
-- [x] Inline assembly
-- [ ] Ir conversion
-- [ ] Complete x86-64 code generation
-- [ ] Stack frame generation
-- [ ] Function parameters
-- [ ] Control-flow code generation
+- [ ] Arrays
+- [ ] Pointers
+- [ ] Inline assembly
+- [x] Ir conversion
+- [x] Complete x86-64 code generation
+- [x] Stack frame generation
+- [x] Function parameters
+- [x] Control-flow code generation
 - [ ] Optimizations
