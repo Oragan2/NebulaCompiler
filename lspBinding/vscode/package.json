@@ -1,0 +1,52 @@
+{
+  "name": "nebula-lang",
+  "displayName": "Nebula Language Support",
+  "description": "Syntax highlighting and LSP support (nbu-lsp) for Nebula (.ne)",
+  "version": "0.1.0",
+  "publisher": "nebula",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:nebula"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "nebula",
+        "aliases": [
+          "Nebula",
+          "nebula"
+        ],
+        "extensions": [
+          ".ne"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nebula",
+        "scopeName": "source.nebula",
+        "path": "./syntaxes/nebula.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Nebula",
+      "properties": {
+        "nebula.lsp.path": {
+          "type": "string",
+          "default": "nbu-lsp",
+          "description": "Path to the nbu-lsp executable."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}
