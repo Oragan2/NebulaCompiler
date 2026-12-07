@@ -1,7 +1,7 @@
-#include "../../nbu_frontend/diagnostics/diagnostics.h"
-#include "../../nbu_frontend/parser/parser.h"
-#include "../../nbu_frontend/lexer/lexer.h"
-#include "../../nbu_frontend/semanticAnalyser/semantic.h"
+#include "diagnostics.h"
+#include "parser.h"
+#include "lexer.h"
+#include "semantic.h"
 #include "ir.h"
 #include "irTranslator.h"
 #include <chrono>
@@ -13,10 +13,10 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#include "argument_parser/argument_parser.h"
+#include "argument_parser.h"
 
-#include "../nbu_backend/TargetConfig.h"
-#include "../nbu_backend/asmGenerator/x86CodeGen/x86CodeGen.h"
+#include "TargetConfig.h"
+#include "x86CodeGen.h"
 
 namespace {
 

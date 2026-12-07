@@ -1,7 +1,7 @@
 #include "type.h"
 #include "parser.h"
-#include "../lexer/lexer.h"
-#include <cstdlib>
+#include "lexer.h"
+#include "diagnostics.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <variant>

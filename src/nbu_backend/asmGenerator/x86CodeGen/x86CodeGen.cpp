@@ -3,8 +3,8 @@
 //
 
 #include "x86CodeGen.h"
-#include "../../TargetConfig.h"
-
+#include "ir.h"
+#include "TargetConfig.h"
 #include <algorithm>
 #include <bit>
 #include <cstdint>
