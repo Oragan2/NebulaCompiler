@@ -11,8 +11,8 @@
 
 namespace nbuFrontend {
     using ASTNode = std::variant<
-        struct Int32LiteralNode,
-        struct Float32LiteralNode,
+        struct IntAST,
+        struct FloatAST,
         struct ReturnStmtNode,
         struct BinaryOpNode,
         struct VariableDeclareNode,
@@ -41,13 +41,15 @@ namespace nbuFrontend {
         const char* what() const noexcept override { return "parse error"; }
     };
 
-    struct Int32LiteralNode {
-        int32_t value;
+    struct IntAST {
+        int64_t value;
+        Type precision = Type{.kind = Type::Kind::INT32};
         SourceLocation loc;
     };
 
-    struct Float32LiteralNode {
-        float value;
+    struct FloatAST {
+        double value;
+        Type precision = Type{.kind = Type::Kind::FLOAT32};
         SourceLocation loc;
     };
 
@@ -76,6 +78,7 @@ namespace nbuFrontend {
         std::string name; 
         Type precision;
         SymboleInfo info;
+        unsigned int derefLevel = 0;
         SourceLocation loc;
     };
 
@@ -220,6 +223,8 @@ namespace nbuFrontend {
         ASTNode parse_return_sentence(bool consumeSemicolon = true);
         ASTNode parse_variable_sentence(bool consumeSemicolon = true);
         ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc);
+        ASTNode parse_deref_sentence(bool consumeSemicolon = true);
+        Type parse_type();
         ASTNode parse_if_sentence();
         ASTNode parse_while_sentence();
         ASTNode parse_for_sentence();

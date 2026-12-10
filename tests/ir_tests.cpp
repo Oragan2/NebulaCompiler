@@ -130,22 +130,20 @@ TEST(IRTest, StructAccessReadAndWrite) {
     EXPECT_EQ(insts[0].rf.type, nbuIR::Val::Type::CONST);
     EXPECT_EQ(insts[0].rf.i, 4);
 
-    EXPECT_EQ(insts[1].op, nbuIR::Op::CAST);
+    EXPECT_EQ(insts[1].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[1].dst.type, nbuIR::Val::Type::TEMP);
+    EXPECT_EQ(insts[1].dst.id, insts[0].dst.id);
 
-    EXPECT_EQ(insts[2].op, nbuIR::Op::STORE);
-    EXPECT_EQ(insts[2].dst.type, nbuIR::Val::Type::TEMP);
-    EXPECT_EQ(insts[2].dst.id, insts[0].dst.id);
+    EXPECT_EQ(insts[2].op, nbuIR::Op::ADD);
+    EXPECT_EQ(insts[2].lf.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[2].rf.i, 4);
 
-    EXPECT_EQ(insts[3].op, nbuIR::Op::ADD);
-    EXPECT_EQ(insts[3].lf.type, nbuIR::Val::Type::LOC);
-    EXPECT_EQ(insts[3].rf.i, 4);
+    EXPECT_EQ(insts[3].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[3].lf.type, nbuIR::Val::Type::TEMP);
+    EXPECT_EQ(insts[3].lf.id, insts[2].dst.id);
 
-    EXPECT_EQ(insts[4].op, nbuIR::Op::LOAD);
-    EXPECT_EQ(insts[4].lf.type, nbuIR::Val::Type::TEMP);
-    EXPECT_EQ(insts[4].lf.id, insts[3].dst.id);
-
-    EXPECT_EQ(insts[5].op, nbuIR::Op::STORE);
-    EXPECT_EQ(insts[5].dst.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[4].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[4].dst.type, nbuIR::Val::Type::LOC);
 }
 
 TEST(IRTest, FunctionCallArgsAndControlFlowBlocks) {
@@ -226,24 +224,29 @@ TEST(IRTest, WriteAndReadAddrSetIsAddrFlag) {
     auto prog = compileToIR(src);
     ASSERT_EQ(prog.functions.size(), 1u);
     const auto& insts = prog.functions[0].blocks[0].instructions;
-    ASSERT_GE(insts.size(), 6u);
+    ASSERT_GE(insts.size(), 7u);
 
-    // write32(ptr, 32): load ptr -> t1, then store [t1], 32
-    EXPECT_EQ(insts[2].op, nbuIR::Op::LOAD);
-    EXPECT_FALSE(insts[2].dst.isAddr);
+    // vaddr ptr = 123; is stored directly as a u64 constant.
+    EXPECT_EQ(insts[0].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[0].dst.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[0].lf.valueType, nbuIR::Type::U64);
 
-    EXPECT_EQ(insts[3].op, nbuIR::Op::STORE);
-    EXPECT_EQ(insts[3].dst.type, nbuIR::Val::Type::TEMP);
-    EXPECT_TRUE(insts[3].dst.isAddr);
-    EXPECT_NE(nbuIR::valToStr(insts[3].dst).find("[t"), std::string::npos);
+    // write32(ptr, 32): load ptr -> t0, then store [t0], 32
+    EXPECT_EQ(insts[1].op, nbuIR::Op::LOAD);
+    EXPECT_FALSE(insts[1].dst.isAddr);
 
-    // read32(ptr): load ptr -> t2, then load t3, [t2]
+    EXPECT_EQ(insts[2].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[2].dst.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[2].dst.isAddr);
+    EXPECT_NE(nbuIR::valToStr(insts[2].dst).find("[t"), std::string::npos);
+
+    // read32(ptr): load ptr -> t1, then load t2, [t1]
+    EXPECT_EQ(insts[3].op, nbuIR::Op::LOAD);
+    EXPECT_FALSE(insts[3].lf.isAddr);
+
     EXPECT_EQ(insts[4].op, nbuIR::Op::LOAD);
-    EXPECT_FALSE(insts[4].lf.isAddr);
-
-    EXPECT_EQ(insts[5].op, nbuIR::Op::LOAD);
-    EXPECT_EQ(insts[5].lf.type, nbuIR::Val::Type::TEMP);
-    EXPECT_TRUE(insts[5].lf.isAddr);
+    EXPECT_EQ(insts[4].lf.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[4].lf.isAddr);
 }
 
 TEST(IRTest, ForLoopGeneratesConditionBodyAndUpdateBlocks) {
@@ -291,4 +294,132 @@ TEST(IRTest, ForLoopGeneratesConditionBodyAndUpdateBlocks) {
     ASSERT_FALSE(blocks[3].instructions.empty());
     EXPECT_EQ(blocks[3].instructions.back().op, nbuIR::Op::JMP);
     EXPECT_EQ(blocks[3].instructions.back().lf.name, "LOOP_COND_0");
+}
+
+TEST(IRTest, InfiniteForLoopLoopsBackToBody) {
+    const std::string src = R"(
+        int32 main() {
+            for (;;) {
+            }
+            return 0;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& blocks = prog.functions[0].blocks;
+    ASSERT_EQ(blocks.size(), 3u);
+    EXPECT_EQ(blocks[0].label, "ENTRY");
+    EXPECT_EQ(blocks[1].label, "LOOP_BODY_0");
+    EXPECT_EQ(blocks[2].label, "LOOP_END_0");
+
+    ASSERT_FALSE(blocks[0].instructions.empty());
+    EXPECT_EQ(blocks[0].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[0].instructions.back().lf.name, "LOOP_BODY_0");
+    ASSERT_FALSE(blocks[1].instructions.empty());
+    EXPECT_EQ(blocks[1].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[1].instructions.back().lf.name, "LOOP_BODY_0");
+}
+
+TEST(IRTest, InfiniteForLoopWithUpdateLoopsThroughUpdate) {
+    const std::string src = R"(
+        int32 main() {
+            int32 i = 0;
+            for (;; i = i + 1) {
+            }
+            return 0;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& blocks = prog.functions[0].blocks;
+    ASSERT_EQ(blocks.size(), 4u);
+    EXPECT_EQ(blocks[0].label, "ENTRY");
+    EXPECT_EQ(blocks[1].label, "LOOP_BODY_0");
+    EXPECT_EQ(blocks[2].label, "LOOP_UPDATE_0");
+    EXPECT_EQ(blocks[3].label, "LOOP_END_0");
+
+    ASSERT_FALSE(blocks[0].instructions.empty());
+    EXPECT_EQ(blocks[0].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[0].instructions.back().lf.name, "LOOP_BODY_0");
+    ASSERT_FALSE(blocks[1].instructions.empty());
+    EXPECT_EQ(blocks[1].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[1].instructions.back().lf.name, "LOOP_UPDATE_0");
+    ASSERT_FALSE(blocks[2].instructions.empty());
+    EXPECT_EQ(blocks[2].instructions.back().op, nbuIR::Op::JMP);
+    EXPECT_EQ(blocks[2].instructions.back().lf.name, "LOOP_BODY_0");
+}
+
+
+TEST(IRTest, LiteralPrecisionIsContextual) {
+    const std::string src = R"(
+        int64 a = 42;
+        float64 b = 1.5;
+        int32 main() {
+            int64 c = 1 + 2;
+            float64 d = 1.5 + 2.5;
+            return 0;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.globals.size(), 2u);
+    EXPECT_EQ(prog.globals[0].lf.valueType, nbuIR::Type::I64);
+    EXPECT_EQ(prog.globals[1].lf.valueType, nbuIR::Type::F64);
+
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 5u);
+
+    EXPECT_EQ(insts[0].op, nbuIR::Op::ADD);
+    EXPECT_EQ(insts[0].dst.valueType, nbuIR::Type::I64);
+    EXPECT_EQ(insts[0].lf.valueType, nbuIR::Type::I64);
+    EXPECT_EQ(insts[0].lf.i, 1);
+    EXPECT_EQ(insts[0].rf.valueType, nbuIR::Type::I64);
+    EXPECT_EQ(insts[0].rf.i, 2);
+
+    EXPECT_EQ(insts[2].op, nbuIR::Op::ADD);
+    EXPECT_EQ(insts[2].dst.valueType, nbuIR::Type::F64);
+    EXPECT_EQ(insts[2].lf.valueType, nbuIR::Type::F64);
+    EXPECT_DOUBLE_EQ(insts[2].lf.f, 1.5);
+    EXPECT_EQ(insts[2].rf.valueType, nbuIR::Type::F64);
+    EXPECT_DOUBLE_EQ(insts[2].rf.f, 2.5);
+}
+
+TEST(IRTest, PointerDereferenceLoadsThroughAddress) {
+    const std::string src = R"(
+        int32 main() {
+            int32* p;
+            int32 v = *p;
+            *p = 5;
+            return v;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 6u);
+
+    EXPECT_EQ(insts[0].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[0].dst.valueType, nbuIR::Type::U64);
+    EXPECT_EQ(insts[0].lf.type, nbuIR::Val::Type::LOC);
+    EXPECT_FALSE(insts[0].lf.isAddr);
+
+    EXPECT_EQ(insts[1].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[1].dst.valueType, nbuIR::Type::I32);
+    EXPECT_EQ(insts[1].lf.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[1].lf.isAddr);
+
+    EXPECT_EQ(insts[2].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[2].dst.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[2].dst.offset, 8u);
+
+    EXPECT_EQ(insts[3].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[3].dst.valueType, nbuIR::Type::U64);
+    EXPECT_EQ(insts[3].lf.type, nbuIR::Val::Type::LOC);
+    EXPECT_FALSE(insts[3].lf.isAddr);
+
+    EXPECT_EQ(insts[4].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[4].dst.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[4].dst.isAddr);
+    EXPECT_EQ(insts[4].dst.valueType, nbuIR::Type::I32);
+    EXPECT_EQ(insts[4].lf.i, 5);
 }

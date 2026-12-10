@@ -4,6 +4,8 @@
 namespace nbuIR {
     Type toIRType(const nbuFrontend::Type& t)
     {
+        if (t.pointerLevel > 0)
+            return Type::U64;
         switch (t.kind)
         {
             case nbuFrontend::Type::Kind::INT8:    return Type::I8;

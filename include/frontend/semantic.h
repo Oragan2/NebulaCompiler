@@ -40,6 +40,11 @@ namespace nbuFrontend {
         SymboleInfo resolveVariable(const ASTNode& n);
         Type tryPromote(Type currentType, Type promoteTo);
         bool hasReturn(const ASTNode& n);
+        void applyExpectedType(ASTNode& node, const Type& expected);
+        bool isIntegerKind(Type::Kind kind) const;
+        bool isFloatKind(Type::Kind kind) const;
+        bool isNumericType(const Type& type) const;
+        std::pair<size_t, size_t> sizeAndAlignment(const Type& type) const;
         void print_error(const SourceLocation& location, const std::string& msg);
         void print_warning(const SourceLocation& location, const std::string& msg);
         void warnImplicitConversion(const Type& from, const Type& to, const SourceLocation& location);

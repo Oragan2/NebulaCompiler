@@ -120,39 +120,46 @@ namespace nbuIR
 
         if (n.initField != nullptr)
             TranslateStmt(*n.initField);
-        emitJMP(makeBLable(conditionLabel));
 
-        IRBlock& conditionBlock = currentFunc->blocks.emplace_back();
-        conditionBlock.label = conditionLabel;
-        currentBlock = &conditionBlock;
+        if (n.condition != nullptr) {
+            emitJMP(makeBLable(conditionLabel));
 
-        Val condition = TranslateExpr(*n.condition);
-        bool plainCondition = currentBlock->instructions.empty() ||
-                              currentBlock->instructions.back().op != Op::CMP;
-        if (plainCondition) {
-            Val tmp = makeTemp(Type::I32);
-            emitBinary(nbuFrontend::TokenType::EQUALEQUAL, tmp, condition,
-                       Val(static_cast<int64_t>(0), Type::I32));
+            IRBlock& conditionBlock = currentFunc->blocks.emplace_back();
+            conditionBlock.label = conditionLabel;
+            currentBlock = &conditionBlock;
+
+            Val condition = TranslateExpr(*n.condition);
+            bool plainCondition = currentBlock->instructions.empty() ||
+                                  currentBlock->instructions.back().op != Op::CMP;
+            if (plainCondition) {
+                Val tmp = makeTemp(Type::I32);
+                emitBinary(nbuFrontend::TokenType::EQUALEQUAL, tmp, condition,
+                           Val(static_cast<int64_t>(0), Type::I32));
+            }
+            if (plainCondition)
+                emitJNZ(makeBLable(bodyLabel));
+            else
+                emitJE(makeBLable(bodyLabel));
+            emitJMP(makeBLable(endLabel));
         }
-        if (plainCondition)
-            emitJNZ(makeBLable(bodyLabel));
-        else
-            emitJE(makeBLable(bodyLabel));
-        emitJMP(makeBLable(endLabel));
+        else {
+            emitJMP(makeBLable(bodyLabel));
+        }
 
         IRBlock& bodyBlock = currentFunc->blocks.emplace_back();
         bodyBlock.label = bodyLabel;
         currentBlock = &bodyBlock;
         if (n.body != nullptr)
             TranslateStmt(*n.body);
-        emitJMP(makeBLable(n.EndLoopLine != nullptr ? updateLabel : conditionLabel));
+        emitJMP(makeBLable(n.EndLoopLine != nullptr ? updateLabel
+                          : (n.condition != nullptr ? conditionLabel : bodyLabel)));
 
         if (n.EndLoopLine != nullptr) {
             IRBlock& updateBlock = currentFunc->blocks.emplace_back();
             updateBlock.label = updateLabel;
             currentBlock = &updateBlock;
             TranslateStmt(*n.EndLoopLine);
-            emitJMP(makeBLable(conditionLabel));
+            emitJMP(makeBLable(n.condition != nullptr ? conditionLabel : bodyLabel));
         }
 
         IRBlock& endBlock = currentFunc->blocks.emplace_back();
@@ -258,13 +265,13 @@ namespace nbuIR
     Val IRTranslator::TranslateExpr(const nbuFrontend::ASTNode& n)
     {
         return std::visit(overloads{
-                              [&](const nbuFrontend::Int32LiteralNode& n)
+                              [&](const nbuFrontend::IntAST& n)
                               {
-                                  return Val(static_cast<int64_t>(n.value), Type::I32);
+                                  return Val(n.value, toIRType(n.precision));
                               },
-                              [&](const nbuFrontend::Float32LiteralNode& n)
+                              [&](const nbuFrontend::FloatAST& n)
                               {
-                                  return Val(n.value, Type::F32);
+                                  return Val(n.value, toIRType(n.precision));
                               },
                               [&](const nbuFrontend::BinaryOpNode& n)
                               {
@@ -277,15 +284,23 @@ namespace nbuIR
                               },
                               [&](const nbuFrontend::VariableAccessNode& n)
                               {
-                                  Val addr;
+                                  Val current;
                                   if (n.info.isGlobal)
-                                      addr = Val(n.info.name, Val::Type::GLO, toIRType(n.precision));
+                                      current = Val(n.info.name, Val::Type::GLO, toIRType(n.info.type));
                                   else
-                                      addr = Val(n.info.stackOffset, Val::Type::LOC, toIRType(n.precision));
-                                  // Emit a LOAD from the memory location into a temp
-                                  Val tmp = makeTemp(toIRType(n.precision));
-                                  currentBlock->instructions.push_back(IRInst{Op::LOAD, tmp, addr});
-                                  return tmp;
+                                      current = Val(n.info.stackOffset, Val::Type::LOC, toIRType(n.info.type));
+
+                                  const unsigned int loads = n.derefLevel + 1;
+                                  for (unsigned int i = 0; i < loads; ++i) {
+                                      const bool last = i + 1 == loads;
+                                      Val tmp = makeTemp(last ? toIRType(n.precision) : Type::U64);
+                                      Val src = current;
+                                      if (src.type == Val::Type::TEMP)
+                                          src.isAddr = true;
+                                      currentBlock->instructions.push_back(IRInst{Op::LOAD, tmp, src});
+                                      current = tmp;
+                                  }
+                                  return current;
                               },
                               [&](const nbuFrontend::UnaryOpNode& n)
                               {
@@ -371,9 +386,25 @@ namespace nbuIR
     {
         return std::visit(overloads{
             [&](const nbuFrontend::VariableAccessNode& va) -> Val {
+                Val current;
                 if (va.info.isGlobal)
-                    return Val(va.info.name, Val::Type::GLO, toIRType(va.precision));
-                return Val(va.info.stackOffset, Val::Type::LOC, toIRType(va.precision));
+                    current = Val(va.info.name, Val::Type::GLO, toIRType(va.info.type));
+                else
+                    current = Val(va.info.stackOffset, Val::Type::LOC, toIRType(va.info.type));
+
+                for (unsigned int i = 0; i < va.derefLevel; ++i) {
+                    Val tmp = makeTemp(Type::U64);
+                    Val src = current;
+                    if (src.type == Val::Type::TEMP)
+                        src.isAddr = true;
+                    currentBlock->instructions.push_back(IRInst{Op::LOAD, tmp, src});
+                    current = tmp;
+                }
+                if (va.derefLevel > 0) {
+                    current.isAddr = true;
+                    current.valueType = toIRType(va.precision);
+                }
+                return current;
             },
             [&](const nbuFrontend::StructAccessNode& sa) -> Val {
                 Val base = translateAddr(*sa.firstPart);
@@ -397,11 +428,11 @@ namespace nbuIR
     Val IRTranslator::translateGlobalInit(const nbuFrontend::ASTNode& n)
     {
         return std::visit(overloads{
-            [&](const nbuFrontend::Int32LiteralNode& lit) -> Val {
-                return Val(static_cast<int64_t>(lit.value), Type::I32);
+            [&](const nbuFrontend::IntAST& lit) -> Val {
+                return Val(lit.value, toIRType(lit.precision));
             },
-            [&](const nbuFrontend::Float32LiteralNode& lit) -> Val {
-                return Val(static_cast<double>(lit.value), Type::F32);
+            [&](const nbuFrontend::FloatAST& lit) -> Val {
+                return Val(lit.value, toIRType(lit.precision));
             },
             [&](const nbuFrontend::EnumAccessNode& en) -> Val {
                 const auto& info = enums[en.enumName + "::" + en.enumMember];

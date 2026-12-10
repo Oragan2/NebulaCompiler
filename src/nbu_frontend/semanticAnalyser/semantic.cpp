@@ -31,6 +31,91 @@ namespace nbuFrontend {
         return nodes;
     }
 
+    bool Semantic::isIntegerKind(Type::Kind kind) const {
+        switch (kind) {
+            case Type::Kind::INT8:
+            case Type::Kind::UINT8:
+            case Type::Kind::INT16:
+            case Type::Kind::UINT16:
+            case Type::Kind::INT32:
+            case Type::Kind::UINT32:
+            case Type::Kind::INT64:
+            case Type::Kind::UINT64:
+            case Type::Kind::VADDR:
+            case Type::Kind::PADDR:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool Semantic::isFloatKind(Type::Kind kind) const {
+        return kind == Type::Kind::FLOAT32 || kind == Type::Kind::FLOAT64;
+    }
+
+    bool Semantic::isNumericType(const Type& type) const {
+        return type.pointerLevel == 0 &&
+               (isIntegerKind(type.kind) || isFloatKind(type.kind));
+    }
+
+    std::pair<size_t, size_t> Semantic::sizeAndAlignment(const Type& type) const {
+        if (type.pointerLevel > 0) {
+            return {8, 8};
+        }
+        if (type.kind == Type::Kind::VOID) {
+            return {0, 1};
+        }
+        if (type.kind == Type::Kind::STRUCT) {
+            const auto found = globalStructRegistery.find(type.name);
+            if (found != globalStructRegistery.end()) {
+                return {found->second.size, found->second.alignment};
+            }
+            return {0, 1};
+        }
+        if (type.kind == Type::Kind::ENUM) {
+            const auto found = globalEnumRegistry.find(type.name);
+            if (found != globalEnumRegistry.end()) {
+                const size_t size = typeSize[found->second.backing_type.kind];
+                return {size, size == 0 ? 1 : size};
+            }
+            return {0, 1};
+        }
+        const size_t size = typeSize[type.kind];
+        return {size, size == 0 ? 1 : size};
+    }
+
+    void Semantic::applyExpectedType(ASTNode& node, const Type& expected) {
+        std::visit(overloads {
+            [&](IntAST& n) {
+                if (expected.pointerLevel > 0) {
+                    if (n.value == 0)
+                        n.precision = expected;
+                }
+                else if (isIntegerKind(expected.kind)) {
+                    n.precision = expected;
+                }
+            },
+            [&](FloatAST& n) {
+                if (expected.pointerLevel == 0 && isFloatKind(expected.kind))
+                    n.precision = expected;
+            },
+            [&](BinaryOpNode& n) {
+                if (compOp.contains(n.op) || !isNumericType(expected))
+                    return;
+                applyExpectedType(*n.left, expected);
+                applyExpectedType(*n.right, expected);
+                n.precision = resolve_type(type_precision(*n.left), type_precision(*n.right));
+            },
+            [&](UnaryOpNode& n) {
+                if (n.op != TokenType::MINUS || !isNumericType(expected))
+                    return;
+                applyExpectedType(*n.operand, expected);
+                n.precision = type_precision(*n.operand);
+            },
+            [&](auto&) {}
+        }, node);
+    }
+
     std::pair<int, int> Semantic::semanticAnalyses() {
         for (ASTNode& node : nodes) {
             std::visit(overloads {
@@ -54,9 +139,10 @@ namespace nbuFrontend {
         for (ASTNode& node : nodes) {
             std::visit(overloads {
                 [this](VariableDeclareNode& n) {
-                    globalSymbolTable.emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = 0, .name = n.name, .isGlobal = true, .size = typeSize[n.type.kind]});
+                    globalSymbolTable.emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = 0, .name = n.name, .isGlobal = true, .size = sizeAndAlignment(n.type).first});
                     if (n.info != nullptr) {
                         codeSemanticAnalyses(*n.info);
+                        applyExpectedType(*n.info, n.type);
                         Type retType = type_precision(*n.info);
                         if (retType != n.type) {
                             Type promote = tryPromote(retType, n.type);
@@ -76,24 +162,16 @@ namespace nbuFrontend {
                     for (ASTNode*& parameterNode : n.parameters) {
                         std::visit(overloads {
                             [&](VariableDeclareNode& param) {
-                                size_t size;
-                                if (param.type.kind == Type::Kind::STRUCT) {
-                                    size = globalStructRegistery[param.type.name].size;
-                                }
-                                else if (param.type.kind == Type::Kind::ENUM) {
-                                    size = typeSize[globalEnumRegistry[param.type.name].backing_type.kind];
+                                if (param.type.kind == Type::Kind::ENUM && param.type.pointerLevel == 0)
                                     param.type = globalEnumRegistry[param.type.name].backing_type;
-                                }
-                                else {
-                                    size = typeSize[param.type.kind];
-                                }
-                                size_t alignment = size == 0 ? 1 : size;
+                                auto [size, alignment] = sizeAndAlignment(param.type);
                                 param.vInfo = SymboleInfo{param.type, offset, param.name, false, size};
                                 scopeStack.back().emplace(param.name, param.vInfo);
                                 offset += size;
                                 offset = (offset + alignment - 1) & ~(alignment - 1);
                                 if (param.info != nullptr) {
                                     codeSemanticAnalyses(*param.info);
+                                    applyExpectedType(*param.info, param.type);
                                     Type retType = type_precision(*param.info);
                                     if (retType != param.type) {
                                         Type promote = tryPromote(retType, param.type);
@@ -152,17 +230,7 @@ namespace nbuFrontend {
         size_t ret = 0;
         size_t maxAlignment = 1;
         for (auto& field : info.fields) {
-            size_t size;
-            size_t alignment;
-            if (field.type != Type{Type::Kind::STRUCT}) {
-                size = typeSize[field.type.kind];
-                alignment = size;
-            }
-            else {
-                const StructTypeInfo& infoOther = globalStructRegistery[field.type.name];
-                size = infoOther.size;
-                alignment = infoOther.alignment;
-            }
+            auto [size, alignment] = sizeAndAlignment(field.type);
             maxAlignment = std::max(maxAlignment, alignment);
             
             ret = (ret + alignment - 1) & ~(alignment - 1);
@@ -200,10 +268,11 @@ namespace nbuFrontend {
 
     void Semantic::codeSemanticAnalyses(ASTNode& node) {
         std::visit(overloads {
-            [this](Int32LiteralNode& n) {},
-            [this](Float32LiteralNode& n) {},
+            [this](IntAST& n) {},
+            [this](FloatAST& n) {},
             [this](ReturnStmtNode& n) {
                 codeSemanticAnalyses(*n.expression);
+                applyExpectedType(*n.expression, currentFunc.retType);
                 Type retVal = type_precision(*n.expression);
                 if (retVal != currentFunc.retType) {
                     Type promoted = tryPromote(retVal, currentFunc.retType);
@@ -244,27 +313,16 @@ namespace nbuFrontend {
                 if (scopeStack.back().contains(n.name)) {
                     print_error(n.loc, "Variable "+n.name+" was already declared somewhere else");
                 }
-                size_t size;
-                size_t alignment;
-                if (n.type.kind == Type::Kind::STRUCT) {
-                    size = globalStructRegistery[n.type.name].size;
-                    alignment = globalStructRegistery[n.type.name].alignment;
-                }
-                else if (n.type.kind == Type::Kind::ENUM) {
-                    size = typeSize[globalEnumRegistry[n.type.name].backing_type.kind];
-                    alignment = size;
+                if (n.type.kind == Type::Kind::ENUM && n.type.pointerLevel == 0)
                     n.type = globalEnumRegistry[n.type.name].backing_type;
-                }
-                else {
-                    size = typeSize[n.type.kind];
-                    alignment = size;
-                }
+                auto [size, alignment] = sizeAndAlignment(n.type);
                 scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset, .name = n.name, .isGlobal = false, .size = size});
                 offset += size;
                 offset = (offset + alignment - 1) & ~(alignment - 1);
                 n.vInfo = scopeStack.back()[n.name];
                 if (n.info != nullptr) {
                     codeSemanticAnalyses(*n.info);
+                    applyExpectedType(*n.info, n.type);
                     Type retType = type_precision(*n.info);
                     if (retType != n.type) {
                         Type promote = tryPromote(retType, n.type);
@@ -278,21 +336,35 @@ namespace nbuFrontend {
                 }
             },
             [this](VariableAccessNode& n) {
+                SymboleInfo found{Type{.kind = Type::Kind::INT32}, 0};
+                bool resolved = false;
                 for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    const auto found = it->find(n.name);
-                    if (found != it->end()) {
-                        n.precision = found->second.type;
-                        n.info = found->second;
-                        return;
+                    const auto scoped = it->find(n.name);
+                    if (scoped != it->end()) {
+                        found = scoped->second;
+                        resolved = true;
+                        break;
                     }
                 }
-                const auto global = globalSymbolTable.find(n.name);
-                if (global != globalSymbolTable.end()) {
-                    n.precision = global->second.type;
-                    n.info = global->second;
-                    return;
+                if (!resolved) {
+                    const auto global = globalSymbolTable.find(n.name);
+                    if (global != globalSymbolTable.end()) {
+                        found = global->second;
+                        resolved = true;
+                    }
                 }
-                print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+                if (!resolved)
+                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+
+                n.info = found;
+                n.precision = found.type;
+                if (n.derefLevel > n.precision.pointerLevel) {
+                    print_error(n.loc, "Cannot dereference "+type_to_str(found.type)+" "+std::to_string(n.derefLevel)+" time(s)");
+                    n.precision.pointerLevel = 0;
+                }
+                else {
+                    n.precision.pointerLevel -= n.derefLevel;
+                }
             },
             [this](UnaryOpNode& n) {
                 codeSemanticAnalyses(*n.operand);
@@ -345,8 +417,9 @@ namespace nbuFrontend {
                 n.retType = func.retType;
                 for (unsigned int i = 0; i < func.paramType.size() && i < n.callParameters.size(); ++i) {
                     codeSemanticAnalyses(*n.callParameters[i]);
-                    const ASTNode* param = n.callParameters[i];
                     Type& type = func.paramType[i];
+                    applyExpectedType(*n.callParameters[i], type);
+                    const ASTNode* param = n.callParameters[i];
                     Type paramType = type_precision(*param);
                     if (type != paramType) {
                         Type promote = tryPromote(paramType, type);
@@ -362,9 +435,10 @@ namespace nbuFrontend {
             },
             [this](VariableModNode& n) {
                 codeSemanticAnalyses(*n.variable);
-                codeSemanticAnalyses(*n.info);
-                Type retType = type_precision(*n.info);
                 SymboleInfo var = resolveVariable(*n.variable);
+                codeSemanticAnalyses(*n.info);
+                applyExpectedType(*n.info, var.type);
+                Type retType = type_precision(*n.info);
                 if (retType != var.type) {
                     Type promote = tryPromote(retType, var.type);
                     if (promote == retType) {
@@ -400,6 +474,9 @@ namespace nbuFrontend {
             [this](StructAccessNode& n) {
                 codeSemanticAnalyses(*n.firstPart);
                 Type base = type_precision(*n.firstPart);
+                if (base.pointerLevel > 0) {
+                    print_error(n.loc, "Struct pointer "+type_to_str(base)+" must be dereferenced before accessing "+n.fieldName);
+                }
                 n.baseType = base;
                 const StructTypeInfo& info = globalStructRegistery[base.name];
                 auto it = std::find(
@@ -446,18 +523,37 @@ namespace nbuFrontend {
     SymboleInfo Semantic::resolveVariable(const ASTNode& n) {
         return std::visit(overloads {
             [&](const VariableAccessNode& n) {
+                SymboleInfo info{Type{Type::Kind::INT32}, 0};
+                bool resolved = false;
                 for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
                     const auto found = it->find(n.name);
-                    if (found != it->end())
-                        return found->second;
+                    if (found != it->end()) {
+                        info = found->second;
+                        resolved = true;
+                        break;
+                    }
                 }
-                const auto global = globalSymbolTable.find(n.name);
-                if (global != globalSymbolTable.end())
-                    return global->second;
-                return SymboleInfo{Type{Type::Kind::INT32}, 0};
+                if (!resolved) {
+                    const auto global = globalSymbolTable.find(n.name);
+                    if (global != globalSymbolTable.end()) {
+                        info = global->second;
+                        resolved = true;
+                    }
+                }
+                if (!resolved)
+                    return info;
+
+                if (n.derefLevel <= info.type.pointerLevel)
+                    info.type.pointerLevel -= n.derefLevel;
+                else
+                    info.type.pointerLevel = 0;
+                return info;
             },
             [&](const StructAccessNode& n) {
                 SymboleInfo base = resolveVariable(*n.firstPart);
+                if (base.type.pointerLevel > 0) {
+                    print_error(n.loc, "Struct pointer "+type_to_str(base.type)+" must be dereferenced before assigning "+n.fieldName);
+                }
 
                 StructTypeInfo& info = globalStructRegistery.at(base.type.name);
 
@@ -477,16 +573,25 @@ namespace nbuFrontend {
 
     Type Semantic::type_precision(const ASTNode& node) {
         return std::visit(overloads {
-            [this](const Int32LiteralNode& n) {return Type{.kind = Type::Kind::INT32};},
-            [this](const Float32LiteralNode& n) {return Type{.kind = Type::Kind::FLOAT32};},
+            [this](const IntAST& n) {return n.precision;},
+            [this](const FloatAST& n) {return n.precision;},
             [this](const VariableAccessNode& n) {
+                Type type = Type{.kind = Type::Kind::INT32};
                 for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    if (it->contains(n.name))
-                        return it->at(n.name).type;
+                    if (it->contains(n.name)) {
+                        type = it->at(n.name).type;
+                        break;
+                    }
                 }
-                if (globalSymbolTable.contains(n.name))
-                    return globalSymbolTable.at(n.name).type;
-                return Type{.kind = Type::Kind::INT32};
+                if (type.kind == Type::Kind::INT32 && type.pointerLevel == 0 &&
+                    !n.info.name.empty()) {
+                    type = n.info.type;
+                }
+                if (n.derefLevel <= type.pointerLevel)
+                    type.pointerLevel -= n.derefLevel;
+                else
+                    type.pointerLevel = 0;
+                return type;
             },
             [this](const BinaryOpNode& n) {return resolve_type(type_precision(*n.left), type_precision(*n.right));},
             [this](const UnaryOpNode& n) {return type_precision(*n.operand);},
@@ -514,6 +619,8 @@ namespace nbuFrontend {
 
     Type Semantic::resolve_type(const Type left, const Type right) {
         if (left == right) return left;
+        if (left.pointerLevel > 0 || right.pointerLevel > 0)
+            return left.pointerLevel > 0 ? left : right;
         if (left == Type{.kind = Type::Kind::FLOAT64} || right == Type{.kind = Type::Kind::FLOAT64}) return Type{.kind = Type::Kind::FLOAT64}; 
         if (left == Type{.kind = Type::Kind::FLOAT32} || right == Type{.kind = Type::Kind::FLOAT32}) return Type{.kind = Type::Kind::FLOAT32}; 
         if (left == Type{.kind = Type::Kind::VADDR} || right == Type{.kind = Type::Kind::VADDR}) return Type{.kind = Type::Kind::VADDR};
@@ -525,15 +632,19 @@ namespace nbuFrontend {
     }
 
     Type Semantic::tryPromote(const Type currentType, const Type promoteTo) {
+        if (currentType == promoteTo)
+            return promoteTo;
+        if (currentType.pointerLevel > 0 || promoteTo.pointerLevel > 0)
+            return currentType;
         if (resolve_type(currentType, promoteTo) == promoteTo)
             return promoteTo;
-        int currentSize = typeSize[currentType.kind];
-        int targetSize = typeSize[promoteTo.kind];
+        int currentSize = static_cast<int>(typeSizeOf(currentType));
+        int targetSize = static_cast<int>(typeSizeOf(promoteTo));
         if (currentType.kind == Type::Kind::ENUM) {
-            currentSize = typeSize[globalEnumRegistry[currentType.name].backing_type.kind];
+            currentSize = static_cast<int>(typeSize[globalEnumRegistry[currentType.name].backing_type.kind]);
         }
         if (promoteTo.kind == Type::Kind::ENUM) {
-            targetSize = typeSize[globalEnumRegistry[promoteTo.name].backing_type.kind];
+            targetSize = static_cast<int>(typeSize[globalEnumRegistry[promoteTo.name].backing_type.kind]);
         }
         if (targetSize > currentSize) 
             return promoteTo; 
@@ -545,6 +656,9 @@ namespace nbuFrontend {
     bool Semantic::isLossyConversion(const Type& from, const Type& to) const {
         if (from == to) {
             return false;
+        }
+        if (from.pointerLevel > 0 || to.pointerLevel > 0) {
+            return true;
         }
 
         Type source = from;

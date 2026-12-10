@@ -43,48 +43,74 @@ namespace nbuFrontend {
     };
 
     bool Type::operator!=(const Type& other) const {
-        return kind != other.kind;
+        return !(*this == other);
     }
     
     bool Type::operator==(const Type& other) const {
-        return kind == other.kind;
+        return kind == other.kind && pointerLevel == other.pointerLevel;
+    }
+
+    std::size_t typeSizeOf(const Type& type) {
+        if (type.pointerLevel > 0) {
+            return 8;
+        }
+        return typeSize[type.kind];
     }
 
     std::string type_to_str(Type type) {
+        std::string base;
         switch(type.kind) {
             case Type::Kind::INT32:
-                return "int32";
+                base = "int32";
+                break;
             case Type::Kind::UINT32:
-                return "uint32";
+                base = "uint32";
+                break;
             case Type::Kind::INT16:
-                return "int16";
+                base = "int16";
+                break;
             case Type::Kind::UINT16:
-                return "uint16";
+                base = "uint16";
+                break;
             case Type::Kind::INT8:
-                return "int8";
+                base = "int8";
+                break;
             case Type::Kind::UINT8:
-                return "uint8";
+                base = "uint8";
+                break;
             case Type::Kind::INT64:
-                return "int64";
+                base = "int64";
+                break;
             case Type::Kind::UINT64:
-                return "uint64";
+                base = "uint64";
+                break;
             case Type::Kind::FLOAT32:
-                return "float32";
+                base = "float32";
+                break;
             case Type::Kind::FLOAT64:
-                return "float64";
+                base = "float64";
+                break;
             case Type::Kind::VADDR:
-                return "vaddr";
+                base = "vaddr";
+                break;
             case Type::Kind::PADDR:
-                return "paddr";
+                base = "paddr";
+                break;
             case Type::Kind::ENUM:
-                return "enum "+type.name;
+                base = "enum "+type.name;
+                break;
             case Type::Kind::STRUCT:
-                return "struct "+type.name;
+                base = "struct "+type.name;
+                break;
             case Type::Kind::VOID:
-                return "void";
+                base = "void";
+                break;
             default:
-                return "Unknown Type";
+                base = "Unknown Type";
+                break;
         }
+        base.append(type.pointerLevel, '*');
+        return base;
     }
 
     std::string operator+(const std::string& str, Type type) {

@@ -168,3 +168,122 @@ TEST(SemanticTest, ComputesStructFieldOffsets) {
     EXPECT_EQ(info.fields[2].offset, 16u);
     EXPECT_EQ(info.size, 24u);
 }
+
+
+TEST(SemanticTest, AllowsDereferenceWithinPointerLevel) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32** p;
+            int32* q = *p;
+            int32 v = **p;
+            *p = q;
+            return v;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+
+    const auto& mainFn = std::get<FuncStmtNode>(sem.getNodes()[0]);
+    const auto& block = std::get<BlockStmtNode>(*mainFn.code);
+    const auto& pDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    EXPECT_EQ(pDecl.type.pointerLevel, 2u);
+    EXPECT_EQ(pDecl.vInfo.size, 8u);
+
+    const auto& qDecl = std::get<VariableDeclareNode>(*block.codes[1]);
+    EXPECT_EQ(qDecl.type.pointerLevel, 1u);
+    EXPECT_EQ(qDecl.vInfo.stackOffset, 8u);
+    const auto& qInit = std::get<VariableAccessNode>(*qDecl.info);
+    EXPECT_EQ(qInit.derefLevel, 1u);
+    EXPECT_EQ(qInit.precision.pointerLevel, 1u);
+
+    const auto& vDecl = std::get<VariableDeclareNode>(*block.codes[2]);
+    const auto& vInit = std::get<VariableAccessNode>(*vDecl.info);
+    EXPECT_EQ(vInit.derefLevel, 2u);
+    EXPECT_EQ(vInit.precision.kind, Type::Kind::INT32);
+    EXPECT_EQ(vInit.precision.pointerLevel, 0u);
+}
+
+TEST(SemanticTest, RejectsDereferenceBeyondPointerLevel) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32* p;
+            int32 v = **p;
+            return v;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_GE(errors, 1);
+}
+
+TEST(SemanticTest, RejectsPointerLevelMismatch) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32* p;
+            int32** q = p;
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_GE(errors, 1);
+}
+
+TEST(SemanticTest, TypesLiteralNodesFromSurroundingTypes) {
+    auto nodes = nbuTest::parseSource(R"(
+        int64 a = 1;
+        float64 b = 1.5;
+        uint32 c = 2;
+        int32 main() {
+            int64 d = 1 + 2;
+            float64 e = 1.5 + 2.5;
+            int64 f = -3;
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+    EXPECT_EQ(warnings, 0);
+
+    const auto& aDecl = std::get<VariableDeclareNode>(sem.getNodes()[0]);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*aDecl.info));
+    EXPECT_EQ(std::get<IntAST>(*aDecl.info).precision.kind, Type::Kind::INT64);
+
+    const auto& bDecl = std::get<VariableDeclareNode>(sem.getNodes()[1]);
+    ASSERT_TRUE(std::holds_alternative<FloatAST>(*bDecl.info));
+    EXPECT_EQ(std::get<FloatAST>(*bDecl.info).precision.kind, Type::Kind::FLOAT64);
+
+    const auto& cDecl = std::get<VariableDeclareNode>(sem.getNodes()[2]);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*cDecl.info));
+    EXPECT_EQ(std::get<IntAST>(*cDecl.info).precision.kind, Type::Kind::UINT32);
+
+    const auto& mainFn = std::get<FuncStmtNode>(sem.getNodes()[3]);
+    const auto& block = std::get<BlockStmtNode>(*mainFn.code);
+
+    const auto& dDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    ASSERT_TRUE(std::holds_alternative<BinaryOpNode>(*dDecl.info));
+    const auto& dAdd = std::get<BinaryOpNode>(*dDecl.info);
+    EXPECT_EQ(dAdd.precision.kind, Type::Kind::INT64);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*dAdd.left));
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*dAdd.right));
+    EXPECT_EQ(std::get<IntAST>(*dAdd.left).precision.kind, Type::Kind::INT64);
+    EXPECT_EQ(std::get<IntAST>(*dAdd.right).precision.kind, Type::Kind::INT64);
+
+    const auto& eDecl = std::get<VariableDeclareNode>(*block.codes[1]);
+    ASSERT_TRUE(std::holds_alternative<BinaryOpNode>(*eDecl.info));
+    const auto& eAdd = std::get<BinaryOpNode>(*eDecl.info);
+    EXPECT_EQ(eAdd.precision.kind, Type::Kind::FLOAT64);
+    ASSERT_TRUE(std::holds_alternative<FloatAST>(*eAdd.left));
+    ASSERT_TRUE(std::holds_alternative<FloatAST>(*eAdd.right));
+    EXPECT_EQ(std::get<FloatAST>(*eAdd.left).precision.kind, Type::Kind::FLOAT64);
+    EXPECT_EQ(std::get<FloatAST>(*eAdd.right).precision.kind, Type::Kind::FLOAT64);
+
+    const auto& fDecl = std::get<VariableDeclareNode>(*block.codes[2]);
+    ASSERT_TRUE(std::holds_alternative<UnaryOpNode>(*fDecl.info));
+    const auto& fNeg = std::get<UnaryOpNode>(*fDecl.info);
+    EXPECT_EQ(fNeg.precision.kind, Type::Kind::INT64);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*fNeg.operand));
+    EXPECT_EQ(std::get<IntAST>(*fNeg.operand).precision.kind, Type::Kind::INT64);
+}

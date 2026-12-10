@@ -22,6 +22,8 @@ namespace nbuFrontend {
         };
         Kind kind;
         std::string name;
+        unsigned int pointerLevel = 0;
+        bool isPointer() const { return pointerLevel > 0; }
         bool operator!=(const Type& other) const;
         bool operator==(const Type& other) const;
     };
@@ -29,6 +31,7 @@ namespace nbuFrontend {
     std::ostream& operator<<(std::ostream& os, Type token); 
     std::string operator+(const std::string& str, Type token);
     std::string type_to_str(Type token);
+    std::size_t typeSizeOf(const Type& type);
 
     struct SymboleInfo {
         Type type;

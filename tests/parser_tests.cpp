@@ -13,8 +13,8 @@ TEST(ParserTest, ParsesGlobalVariableDeclaration) {
     EXPECT_EQ(g0.name, "cart");
     EXPECT_EQ(g0.type.kind, Type::Kind::FLOAT32);
     ASSERT_NE(g0.info, nullptr);
-    ASSERT_TRUE(std::holds_alternative<Float32LiteralNode>(*g0.info));
-    EXPECT_FLOAT_EQ(std::get<Float32LiteralNode>(*g0.info).value, 13.5f);
+    ASSERT_TRUE(std::holds_alternative<FloatAST>(*g0.info));
+    EXPECT_DOUBLE_EQ(std::get<FloatAST>(*g0.info).value, 13.5);
 
     ASSERT_TRUE(std::holds_alternative<VariableDeclareNode>(nodes[1]));
     const auto& g1 = std::get<VariableDeclareNode>(nodes[1]);
@@ -34,7 +34,7 @@ TEST(ParserTest, ParsesOperatorPrecedence) {
 
     const auto& add = std::get<BinaryOpNode>(*ret.expression);
     EXPECT_EQ(add.op, TokenType::PLUS);
-    EXPECT_TRUE(std::holds_alternative<Int32LiteralNode>(*add.left));
+    EXPECT_TRUE(std::holds_alternative<IntAST>(*add.left));
     ASSERT_TRUE(std::holds_alternative<BinaryOpNode>(*add.right));
     const auto& mul = std::get<BinaryOpNode>(*add.right);
     EXPECT_EQ(mul.op, TokenType::STAR);
@@ -116,4 +116,75 @@ TEST(ParserTest, ParsesForLoopWithoutTrailingUpdateSemicolon) {
     ASSERT_TRUE(std::holds_alternative<VariableDeclareNode>(*loop.initField));
     EXPECT_EQ(std::get<VariableDeclareNode>(*loop.initField).name, "i");
     ASSERT_TRUE(std::holds_alternative<VariableModNode>(*loop.EndLoopLine));
+}
+
+TEST(ParserTest, ParsesInfiniteForLoop) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            for (;;) {
+            }
+            return 0;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 1u);
+    const auto& fn = std::get<FuncStmtNode>(nodes[0]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 2u);
+    ASSERT_TRUE(std::holds_alternative<LoopNode>(*block.codes[0]));
+
+    const auto& loop = std::get<LoopNode>(*block.codes[0]);
+    EXPECT_EQ(loop.initField, nullptr);
+    EXPECT_EQ(loop.condition, nullptr);
+    EXPECT_EQ(loop.EndLoopLine, nullptr);
+    ASSERT_NE(loop.body, nullptr);
+}
+
+
+TEST(ParserTest, ParsesPointerDeclarationLevels) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32* a;
+        int32** b;
+        float64*** c;
+        int32** main(int32* p) {
+            int32* local;
+            return p;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 4u);
+
+    EXPECT_EQ(std::get<VariableDeclareNode>(nodes[0]).type.pointerLevel, 1u);
+    EXPECT_EQ(std::get<VariableDeclareNode>(nodes[1]).type.pointerLevel, 2u);
+    EXPECT_EQ(std::get<VariableDeclareNode>(nodes[2]).type.pointerLevel, 3u);
+
+    const auto& fn = std::get<FuncStmtNode>(nodes[3]);
+    EXPECT_EQ(fn.retType.pointerLevel, 2u);
+    ASSERT_EQ(fn.parameters.size(), 1u);
+    EXPECT_EQ(std::get<VariableDeclareNode>(*fn.parameters[0]).type.pointerLevel, 1u);
+
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 2u);
+    EXPECT_EQ(std::get<VariableDeclareNode>(*block.codes[0]).type.pointerLevel, 1u);
+}
+
+TEST(ParserTest, ParsesDereferenceLevelsOnAccesses) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32** p;
+            int32 v = **p;
+            *p = 3;
+            return v;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 1u);
+    const auto& fn = std::get<FuncStmtNode>(nodes[0]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 4u);
+
+    const auto& vDecl = std::get<VariableDeclareNode>(*block.codes[1]);
+    ASSERT_TRUE(std::holds_alternative<VariableAccessNode>(*vDecl.info));
+    EXPECT_EQ(std::get<VariableAccessNode>(*vDecl.info).derefLevel, 2u);
+
+    const auto& mod = std::get<VariableModNode>(*block.codes[2]);
+    ASSERT_TRUE(std::holds_alternative<VariableAccessNode>(*mod.variable));
+    EXPECT_EQ(std::get<VariableAccessNode>(*mod.variable).derefLevel, 1u);
 }
