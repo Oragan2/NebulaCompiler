@@ -10,7 +10,7 @@ struct Process {
     uint32 eip,
     vaddr kstack,
     uint32 pid,
-    State state
+    uint32 state
 }
 
 struct CPUCore {
@@ -22,9 +22,14 @@ uint32 LPID = 0;
 CPUCore core1;
 
 void newProcess(vaddr func) {
-    Process p;
-    p.pid = LPID;
+    Process process;
+    process.pid = LPID;
     LPID = LPID + 1;
-    p.state = State::READY;
-    p.kstack = func;
+    process.state = State::READY;
+    process.kstack = func;
+}
+
+int32 main() {
+    newProcess(0);
+    return 0;
 }

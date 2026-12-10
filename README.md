@@ -94,8 +94,8 @@ while remaining familiar to developers with experience in C and C++.
 - [x] Structs
 - [x] Enums
 - [x] Function declarations
-- [ ] Arrays
-- [ ] Pointers
+- [X] Arrays
+- [X] Pointers
 - [ ] Inline assembly
 - [x] Ir conversion
 - [x] Complete x86-64 code generation
