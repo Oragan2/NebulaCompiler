@@ -7,6 +7,8 @@
 #include <variant>
 #include <vector>
 #include <iostream>
+#include <sstream>
+#include <cctype>
 #include <string>
 
 template<class... Ts> struct overloads : Ts... { using Ts::operator()...; };
@@ -91,6 +93,112 @@ namespace nbuFrontend {
         }
     }
 
+    static std::string toLowerAscii(std::string s) {
+        for (char& c : s) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return s;
+    }
+
+    static std::string trimAscii(const std::string& s) {
+        size_t start = 0;
+        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
+        size_t end = s.size();
+        while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
+        return s.substr(start, end - start);
+    }
+
+    static bool isX86RegisterName(const std::string& lower) {
+        static const std::unordered_set<std::string> kRegs = {
+            "rax","eax","ax","al","ah",
+            "rbx","ebx","bx","bl","bh",
+            "rcx","ecx","cx","cl","ch",
+            "rdx","edx","dx","dl","dh",
+            "rsi","esi","si","sil",
+            "rdi","edi","di","dil",
+            "rbp","ebp","bp","bpl",
+            "rsp","esp","sp","spl",
+            "r8","r8d","r8w","r8b","r9","r9d","r9w","r9b",
+            "r10","r10d","r10w","r10b","r11","r11d","r11w","r11b",
+            "r12","r12d","r12w","r12b","r13","r13d","r13w","r13b",
+            "r14","r14d","r14w","r14b","r15","r15d","r15w","r15b",
+            "xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","xmm6","xmm7",
+            "xmm8","xmm9","xmm10","xmm11","xmm12","xmm13","xmm14","xmm15",
+            "cr0","cr2","cr3","cr4","cr8",
+            "dr0","dr1","dr2","dr3","dr6","dr7",
+            "cs","ds","es","fs","gs","ss",
+            "gdtr","idtr","ldtr","tr","rflags","eflags","flags"
+        };
+        return kRegs.count(lower) > 0;
+    }
+
+    static AsmOperand parseAsmOperand(const std::string& raw) {
+        std::string tok = trimAscii(raw);
+        AsmOperand op;
+        op.text = tok;
+        if (tok.empty()) return op;
+        if (tok[0] == '%') {
+            op.kind = AsmOperand::Kind::Var;
+            op.varName = tok.substr(1);
+            return op;
+        }
+        if (tok.front() == '[' && tok.back() == ']') {
+            op.kind = AsmOperand::Kind::Mem;
+            return op;
+        }
+        if (std::isdigit(static_cast<unsigned char>(tok[0])) || tok[0] == '-' || tok[0] == '+') {
+            op.kind = AsmOperand::Kind::Imm;
+            return op;
+        }
+        std::string lower = toLowerAscii(tok);
+        if (isX86RegisterName(lower)) {
+            op.kind = AsmOperand::Kind::Reg;
+            op.text = lower;
+            return op;
+        }
+        op.kind = AsmOperand::Kind::Label;
+        return op;
+    }
+
+    static std::vector<AsmInstruction> parseAsmInstructions(const std::string& rawAsm) {
+        std::vector<AsmInstruction> insts;
+        std::istringstream iss(rawAsm);
+        std::string line;
+        while (std::getline(iss, line)) {
+            // Strip ';' asm comments
+            auto semi = line.find(';');
+            if (semi != std::string::npos) line = line.substr(0, semi);
+            line = trimAscii(line);
+            if (line.empty()) continue;
+
+            // Split mnemonic and operands
+            size_t sp = 0;
+            while (sp < line.size() && !std::isspace(static_cast<unsigned char>(line[sp]))) ++sp;
+            AsmInstruction inst;
+            inst.mnemonic = toLowerAscii(line.substr(0, sp));
+            std::string rest = trimAscii(line.substr(sp));
+            if (!rest.empty()) {
+                size_t start = 0;
+                int bracketDepth = 0;
+                for (size_t i = 0; i <= rest.size(); ++i) {
+                    if (i < rest.size()) {
+                        if (rest[i] == '[') ++bracketDepth;
+                        else if (rest[i] == ']' && bracketDepth > 0) --bracketDepth;
+                    }
+                    if (i == rest.size() || (rest[i] == ',' && bracketDepth == 0)) {
+                        std::string part = trimAscii(rest.substr(start, i - start));
+                        if (!part.empty()) {
+                            inst.operands.push_back(parseAsmOperand(part));
+                        }
+                        start = i + 1;
+                    }
+                }
+            }
+            insts.push_back(std::move(inst));
+        }
+        return insts;
+    }
+
     ASTNode Parser::parse_asm() {
         asmNode ret;
         ret.loc = tokenLocation(peek());
@@ -99,6 +207,21 @@ namespace nbuFrontend {
         ret.rawAsm = peek().val;
         consume(TokenType::ASM_INSTRUCTIONS);
         consume(TokenType::RBRAK);
+        consume(TokenType::LPARAM);
+        while (peek().type != TokenType::RPARAM && peek().type != TokenType::EOFTOKEN) {
+            if (peek().type == TokenType::IDENTIFIER) {
+                ret.clobbers.push_back(toLowerAscii(consume(TokenType::IDENTIFIER).val));
+                if (peek().type == TokenType::COMMA) {
+                    consume(TokenType::COMMA);
+                } else {
+                    break;
+                }
+            } else {
+                print_error("Expected register name in asm clobber list, got: " + peek().val);
+            }
+        }
+        consume(TokenType::RPARAM);
+        ret.instructions = parseAsmInstructions(ret.rawAsm);
         return ret;
     }
 

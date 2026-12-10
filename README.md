@@ -96,7 +96,7 @@ while remaining familiar to developers with experience in C and C++.
 - [x] Function declarations
 - [X] Arrays
 - [X] Pointers
-- [ ] Inline assembly
+- [X] Inline assembly
 - [x] Ir conversion
 - [x] Complete x86-64 code generation
 - [x] Stack frame generation

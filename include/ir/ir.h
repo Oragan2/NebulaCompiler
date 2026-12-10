@@ -38,7 +38,8 @@ namespace nbuIR {
         CALL,
         RET,
 
-        CAST
+        CAST,
+        ASM
     };
 
     enum class Type {
@@ -88,6 +89,8 @@ namespace nbuIR {
         Val rf;
 
         std::vector<Val> args;
+        std::string rawAsm;
+        std::vector<std::string> clobbers;
     };
 
     struct IRBlock {

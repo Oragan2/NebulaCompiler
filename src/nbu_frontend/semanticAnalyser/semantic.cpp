@@ -534,7 +534,61 @@ namespace nbuFrontend {
                 print_error(n.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
             },
             [this](asmNode& n) {
-                //do nothing
+                std::unordered_set<std::string> clobberSet(n.clobbers.begin(), n.clobbers.end());
+                std::unordered_set<std::string> warnedRegs;
+                std::unordered_set<std::string> erroredRegs;
+
+                auto isSpecialReg = [](const std::string& r) {
+                    static const std::unordered_set<std::string> kSpecial = {
+                        "cr0","cr2","cr3","cr4","cr8",
+                        "dr0","dr1","dr2","dr3","dr6","dr7",
+                        "gdtr","idtr","ldtr","tr","rflags","eflags","flags",
+                        "cs","ds","es","fs","gs","ss"
+                    };
+                    return kSpecial.count(r) > 0;
+                };
+
+                for (auto& inst : n.instructions) {
+                    for (auto& op : inst.operands) {
+                        if (op.kind == AsmOperand::Kind::Var) {
+                            bool found = false;
+                            for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
+                                if (it->contains(op.varName)) {
+                                    op.varInfo = it->at(op.varName);
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found && globalSymbolTable.contains(op.varName)) {
+                                op.varInfo = globalSymbolTable.at(op.varName);
+                                found = true;
+                            }
+                            if (!found) {
+                                print_error(n.loc, "Variable " + op.varName + " not declared inside this scope");
+                            } else {
+                                bool already = false;
+                                for (const auto& [name, _] : n.usedVars) {
+                                    if (name == op.varName) { already = true; break; }
+                                }
+                                if (!already) {
+                                    n.usedVars.emplace_back(op.varName, op.varInfo);
+                                }
+                            }
+                        } else if (op.kind == AsmOperand::Kind::Reg) {
+                            if (clobberSet.count(op.text) == 0) {
+                                if (isSpecialReg(op.text)) {
+                                    if (erroredRegs.insert(op.text).second) {
+                                        print_error(n.loc, "Special/control register '" + op.text + "' used in asm block must be listed in clobber list (...)");
+                                    }
+                                } else {
+                                    if (warnedRegs.insert(op.text).second) {
+                                        print_warning(n.loc, "Register '" + op.text + "' used in asm block is not listed in clobber list (...)");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             },
             [this](PromotionNode& n) {
                 codeSemanticAnalyses(*n.info);

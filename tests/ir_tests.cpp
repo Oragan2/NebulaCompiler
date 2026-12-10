@@ -476,3 +476,28 @@ TEST(IRTest, ArrayAccessComputesBasePlusIndexTimesElementSize) {
     EXPECT_TRUE(insts[5].lf.isAddr);
     EXPECT_EQ(insts[5].lf.id, insts[4].dst.id);
 }
+
+TEST(IRTest, AsmBlockEmitsAsmInstructionWithUsedVarsAndClobbers) {
+    const std::string src = R"(
+        int32 main() {
+            int32 x = 7;
+            asm {
+                mov rax, %x
+                mov cr3, rax
+            }(rax, cr3)
+            return 0;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 3u);
+
+    EXPECT_EQ(insts[1].op, nbuIR::Op::ASM);
+    ASSERT_EQ(insts[1].clobbers.size(), 2u);
+    EXPECT_EQ(insts[1].clobbers[0], "rax");
+    EXPECT_EQ(insts[1].clobbers[1], "cr3");
+    ASSERT_EQ(insts[1].args.size(), 1u);
+    EXPECT_EQ(insts[1].args[0].type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[1].args[0].offset, 0u);
+}

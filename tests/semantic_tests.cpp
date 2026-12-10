@@ -169,6 +169,59 @@ TEST(SemanticTest, ComputesStructFieldOffsets) {
     EXPECT_EQ(info.size, 24u);
 }
 
+TEST(SemanticTest, AsmBlockClobberWarningsAndSpecialRegErrors) {
+    // Missing base register in () -> warning, 0 errors
+    {
+        auto nodes = nbuTest::parseSource(R"(
+            int32 main() {
+                int32 x = 1;
+                asm {
+                    mov rax, %x
+                }()
+                return 0;
+            }
+        )");
+        Semantic sem(nodes);
+        auto [errors, warnings] = sem.semanticAnalyses();
+        EXPECT_EQ(errors, 0);
+        EXPECT_EQ(warnings, 1);
+    }
+
+    // Missing cr3 in () -> error
+    {
+        auto nodes = nbuTest::parseSource(R"(
+            int32 main() {
+                asm {
+                    mov cr3, rax
+                }(rax)
+                return 0;
+            }
+        )");
+        Semantic sem(nodes);
+        auto [errors, warnings] = sem.semanticAnalyses();
+        EXPECT_EQ(errors, 1);
+        EXPECT_EQ(warnings, 0);
+    }
+
+    // Declared rax and cr3 -> 0 errors, 0 warnings
+    {
+        auto nodes = nbuTest::parseSource(R"(
+            int32 main() {
+                int32 x = 1;
+                asm {
+                    mov rax, %x
+                    mov cr3, rax
+                }(rax, cr3)
+                return 0;
+            }
+        )");
+        Semantic sem(nodes);
+        auto [errors, warnings] = sem.semanticAnalyses();
+        EXPECT_EQ(errors, 0);
+        EXPECT_EQ(warnings, 0);
+    }
+}
+
 
 TEST(SemanticTest, AllowsDereferenceWithinPointerLevel) {
     auto nodes = nbuTest::parseSource(R"(

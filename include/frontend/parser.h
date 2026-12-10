@@ -156,8 +156,24 @@ namespace nbuFrontend {
         SourceLocation loc;
     };
 
+    struct AsmOperand {
+        enum class Kind { Reg, Var, Imm, Mem, Label };
+        Kind kind = Kind::Label;
+        std::string text;
+        std::string varName;
+        SymboleInfo varInfo{};
+    };
+
+    struct AsmInstruction {
+        std::string mnemonic;
+        std::vector<AsmOperand> operands;
+    };
+
     struct asmNode {
         std::string rawAsm;
+        std::vector<std::string> clobbers;
+        std::vector<AsmInstruction> instructions;
+        std::vector<std::pair<std::string, SymboleInfo>> usedVars;
         SourceLocation loc;
     };
 

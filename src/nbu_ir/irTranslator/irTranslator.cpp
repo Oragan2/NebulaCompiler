@@ -67,6 +67,21 @@ namespace nbuIR
                        [&](const nbuFrontend::VariableDeclareNode& node) { TranslateStmt(node); },
                        [&](const nbuFrontend::EnumDeclNode&) {},
                        [&](const nbuFrontend::StructDeclNode&) {},
+                       [&](const nbuFrontend::asmNode& node) {
+                           IRInst inst;
+                           inst.op = Op::ASM;
+                           inst.rawAsm = node.rawAsm;
+                           inst.clobbers = node.clobbers;
+                           for (const auto& [name, info] : node.usedVars) {
+                               if (info.isGlobal)
+                                   inst.args.push_back(Val(info.name, Val::Type::GLO, toIRType(info.type)));
+                               else
+                                   inst.args.push_back(Val(info.stackOffset, Val::Type::LOC, toIRType(info.type)));
+                           }
+                           if (currentBlock != nullptr) {
+                               currentBlock->instructions.push_back(std::move(inst));
+                           }
+                       },
                        [&](const auto& node) { TranslateExpr(node); }
                    }, n);
     }

@@ -125,6 +125,8 @@ namespace nbuIR {
                 return "ret";
             case Op::CAST:
                 return "cast";
+            case Op::ASM:
+                return "asm";
             default:
                 return "you forgot";
         }

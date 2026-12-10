@@ -257,3 +257,33 @@ TEST(ParserTest, ParsesArraysOfPointers) {
     EXPECT_EQ(localDecl.length, 2u);
     EXPECT_EQ(localDecl.type.pointerLevel, 1u);
 }
+
+TEST(ParserTest, ParsesAsmBlockWithClobbersAndVarOperands) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32 x = 5;
+            asm {
+                mov rax, %x
+                mov cr3, rax
+            }(rax, cr3)
+            return 0;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 1u);
+    const auto& fn = std::get<FuncStmtNode>(nodes[0]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 3u);
+    ASSERT_TRUE(std::holds_alternative<asmNode>(*block.codes[1]));
+    const auto& a = std::get<asmNode>(*block.codes[1]);
+    ASSERT_EQ(a.clobbers.size(), 2u);
+    EXPECT_EQ(a.clobbers[0], "rax");
+    EXPECT_EQ(a.clobbers[1], "cr3");
+    ASSERT_EQ(a.instructions.size(), 2u);
+    EXPECT_EQ(a.instructions[0].mnemonic, "mov");
+    EXPECT_EQ(a.instructions[0].operands[0].kind, AsmOperand::Kind::Reg);
+    EXPECT_EQ(a.instructions[0].operands[0].text, "rax");
+    EXPECT_EQ(a.instructions[0].operands[1].kind, AsmOperand::Kind::Var);
+    EXPECT_EQ(a.instructions[0].operands[1].varName, "x");
+    EXPECT_EQ(a.instructions[1].operands[0].kind, AsmOperand::Kind::Reg);
+    EXPECT_EQ(a.instructions[1].operands[0].text, "cr3");
+}
