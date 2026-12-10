@@ -188,3 +188,72 @@ TEST(ParserTest, ParsesDereferenceLevelsOnAccesses) {
     ASSERT_TRUE(std::holds_alternative<VariableAccessNode>(*mod.variable));
     EXPECT_EQ(std::get<VariableAccessNode>(*mod.variable).derefLevel, 1u);
 }
+
+
+TEST(ParserTest, ParsesArrayDeclarationsAndAccesses) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32[4] global;
+        int32 main() {
+            int32[3] local;
+            local[1] = 5;
+            global[2] = local[1];
+            return local[0];
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 2u);
+
+    const auto& globalDecl = std::get<VariableDeclareNode>(nodes[0]);
+    EXPECT_EQ(globalDecl.name, "global");
+    EXPECT_EQ(globalDecl.length, 4u);
+    EXPECT_EQ(globalDecl.type.kind, Type::Kind::INT32);
+
+    const auto& fn = std::get<FuncStmtNode>(nodes[1]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    ASSERT_EQ(block.codes.size(), 4u);
+
+    const auto& localDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    EXPECT_EQ(localDecl.name, "local");
+    EXPECT_EQ(localDecl.length, 3u);
+
+    const auto& localWrite = std::get<VariableModNode>(*block.codes[1]);
+    ASSERT_TRUE(std::holds_alternative<ArrayAccessNode>(*localWrite.variable));
+    const auto& localAccess = std::get<ArrayAccessNode>(*localWrite.variable);
+    EXPECT_EQ(localAccess.name, "local");
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*localAccess.index));
+    EXPECT_EQ(std::get<IntAST>(*localAccess.index).value, 1);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*localWrite.info));
+    EXPECT_EQ(std::get<IntAST>(*localWrite.info).value, 5);
+
+    const auto& globalWrite = std::get<VariableModNode>(*block.codes[2]);
+    ASSERT_TRUE(std::holds_alternative<ArrayAccessNode>(*globalWrite.variable));
+    const auto& globalAccess = std::get<ArrayAccessNode>(*globalWrite.variable);
+    EXPECT_EQ(globalAccess.name, "global");
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*globalAccess.index));
+    EXPECT_EQ(std::get<IntAST>(*globalAccess.index).value, 2);
+    ASSERT_TRUE(std::holds_alternative<ArrayAccessNode>(*globalWrite.info));
+    EXPECT_EQ(std::get<ArrayAccessNode>(*globalWrite.info).name, "local");
+
+    const auto& ret = std::get<ReturnStmtNode>(*block.codes[3]);
+    ASSERT_TRUE(std::holds_alternative<ArrayAccessNode>(*ret.expression));
+    EXPECT_EQ(std::get<ArrayAccessNode>(*ret.expression).name, "local");
+}
+
+TEST(ParserTest, ParsesArraysOfPointers) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32*[3] table;
+        int32 main() {
+            int32*[2] local;
+            return 0;
+        }
+    )");
+    ASSERT_EQ(nodes.size(), 2u);
+    const auto& globalDecl = std::get<VariableDeclareNode>(nodes[0]);
+    EXPECT_EQ(globalDecl.length, 3u);
+    EXPECT_EQ(globalDecl.type.pointerLevel, 1u);
+
+    const auto& fn = std::get<FuncStmtNode>(nodes[1]);
+    const auto& block = std::get<BlockStmtNode>(*fn.code);
+    const auto& localDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    EXPECT_EQ(localDecl.length, 2u);
+    EXPECT_EQ(localDecl.type.pointerLevel, 1u);
+}

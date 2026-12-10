@@ -46,7 +46,7 @@ TEST(LexerTest, NumbersAndIdentifiers) {
 }
 
 TEST(LexerTest, OperatorsAndPunctuation) {
-    auto tokens = nbuTest::lexSource("+ - * / % == != < > <= >= << >> & | ^ && || ^^ A::B . , ( ) { }");
+    auto tokens = nbuTest::lexSource("+ - * / % == != < > <= >= << >> & | ^ && || ^^ A::B . , ( ) { } [ ]");
     std::vector<TokenType> expected = {
         TokenType::PLUS, TokenType::MINUS, TokenType::STAR, TokenType::SLASH, TokenType::PERCENT,
         TokenType::EQUALEQUAL, TokenType::DIFFERENT, TokenType::LT, TokenType::MT,
@@ -56,6 +56,7 @@ TEST(LexerTest, OperatorsAndPunctuation) {
         TokenType::IDENTIFIER, TokenType::DOUBLEDOT, TokenType::IDENTIFIER,
         TokenType::DOT, TokenType::COMMA,
         TokenType::LPARAM, TokenType::RPARAM, TokenType::LBRAK, TokenType::RBRAK,
+        TokenType::LBRACKET, TokenType::RBRACKET,
         TokenType::EOFTOKEN
     };
     ASSERT_EQ(tokens.size(), expected.size());

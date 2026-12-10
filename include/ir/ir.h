@@ -69,6 +69,7 @@ namespace nbuIR {
         double f = 0;
         size_t offset = 0;
         size_t id = 0;
+        size_t size = 0;
         bool isAddr = false;
         Val(int64_t n, nbuIR::Type t) : type{Type::CONST}, i{n}, valueType{t} {}
         Val(double n, nbuIR::Type t) : type{Type::CONST}, f{n}, valueType{t} {}

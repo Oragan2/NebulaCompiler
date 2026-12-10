@@ -39,6 +39,7 @@ namespace nbuFrontend {
         std::string name;
         bool isGlobal;
         size_t size;
+        size_t length = 0;
     };
 
     struct FunctionInfo {

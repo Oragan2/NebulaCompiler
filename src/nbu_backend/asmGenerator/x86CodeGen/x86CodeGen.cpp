@@ -860,18 +860,27 @@ std::string x86CodeGen::compile() const {
         if (global.op != nbuIR::Op::STORE || global.dst.type != nbuIR::Val::Type::GLO) {
             continue;
         }
-        const int bytes = irSize(global.dst.valueType);
+        const int elementBytes = irSize(global.dst.valueType);
+        const size_t totalBytes = global.dst.size != 0 ? global.dst.size : elementBytes;
         const std::string symbol = config.mangle(global.dst.name);
-        const int alignment = std::min(bytes, 8);
+        const int alignment = std::min(elementBytes, 8);
 
         if (global.lf.type == nbuIR::Val::Type::NONE) {
             bss << "align " << alignment << "\n";
-            bss << symbol << ": " << resDirective(bytes) << " 1\n";
+            bss << symbol << ": ";
+            if (totalBytes == static_cast<size_t>(elementBytes)) {
+                bss << resDirective(elementBytes) << " 1\n";
+            } else {
+                bss << "resb " << totalBytes << "\n";
+            }
         } else {
             data << "align " << alignment << "\n";
             data << symbol << ":\n";
-            data << "    " << dataDirective(bytes) << " "
+            data << "    " << dataDirective(elementBytes) << " "
                  << initializer(global.lf, global.dst.valueType) << "\n";
+            if (totalBytes > static_cast<size_t>(elementBytes)) {
+                data << "    times " << (totalBytes - elementBytes) << " db 0\n";
+            }
         }
     }
 

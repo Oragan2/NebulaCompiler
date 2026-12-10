@@ -423,3 +423,56 @@ TEST(IRTest, PointerDereferenceLoadsThroughAddress) {
     EXPECT_EQ(insts[4].dst.valueType, nbuIR::Type::I32);
     EXPECT_EQ(insts[4].lf.i, 5);
 }
+
+
+TEST(IRTest, ArrayAccessComputesBasePlusIndexTimesElementSize) {
+    const std::string src = R"(
+        int32[4] global;
+        int32 main() {
+            int32[3] local;
+            local[2] = 7;
+            int32 v = local[1];
+            return v;
+        }
+    )";
+    auto prog = compileToIR(src);
+    ASSERT_EQ(prog.globals.size(), 1u);
+    EXPECT_EQ(prog.globals[0].dst.size, 16u);
+    EXPECT_EQ(prog.globals[0].dst.valueType, nbuIR::Type::I32);
+
+    ASSERT_EQ(prog.functions.size(), 1u);
+    const auto& insts = prog.functions[0].blocks[0].instructions;
+    ASSERT_GE(insts.size(), 8u);
+
+    EXPECT_EQ(insts[0].op, nbuIR::Op::MUL);
+    EXPECT_EQ(insts[0].dst.valueType, nbuIR::Type::U64);
+    EXPECT_EQ(insts[0].lf.i, 2);
+    EXPECT_EQ(insts[0].rf.i, 4);
+    EXPECT_EQ(insts[0].rf.valueType, nbuIR::Type::U64);
+
+    EXPECT_EQ(insts[1].op, nbuIR::Op::ADD);
+    EXPECT_EQ(insts[1].dst.valueType, nbuIR::Type::U64);
+    EXPECT_EQ(insts[1].lf.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[1].lf.offset, 0u);
+    EXPECT_EQ(insts[1].rf.id, insts[0].dst.id);
+
+    EXPECT_EQ(insts[2].op, nbuIR::Op::STORE);
+    EXPECT_EQ(insts[2].dst.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[2].dst.isAddr);
+    EXPECT_EQ(insts[2].dst.valueType, nbuIR::Type::I32);
+    EXPECT_EQ(insts[2].lf.i, 7);
+
+    EXPECT_EQ(insts[3].op, nbuIR::Op::MUL);
+    EXPECT_EQ(insts[3].lf.i, 1);
+    EXPECT_EQ(insts[3].rf.i, 4);
+
+    EXPECT_EQ(insts[4].op, nbuIR::Op::ADD);
+    EXPECT_EQ(insts[4].lf.type, nbuIR::Val::Type::LOC);
+    EXPECT_EQ(insts[4].rf.id, insts[3].dst.id);
+
+    EXPECT_EQ(insts[5].op, nbuIR::Op::LOAD);
+    EXPECT_EQ(insts[5].dst.valueType, nbuIR::Type::I32);
+    EXPECT_EQ(insts[5].lf.type, nbuIR::Val::Type::TEMP);
+    EXPECT_TRUE(insts[5].lf.isAddr);
+    EXPECT_EQ(insts[5].lf.id, insts[4].dst.id);
+}

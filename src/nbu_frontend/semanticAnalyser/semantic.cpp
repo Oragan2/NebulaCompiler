@@ -139,7 +139,11 @@ namespace nbuFrontend {
         for (ASTNode& node : nodes) {
             std::visit(overloads {
                 [this](VariableDeclareNode& n) {
-                    globalSymbolTable.emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = 0, .name = n.name, .isGlobal = true, .size = sizeAndAlignment(n.type).first});
+                    auto [elementSize, alignment] = sizeAndAlignment(n.type);
+                    const size_t size = n.length > 0 ? elementSize * n.length : elementSize;
+                    SymboleInfo info{.type = n.type, .stackOffset = 0, .name = n.name, .isGlobal = true, .size = size, .length = n.length};
+                    globalSymbolTable.emplace(n.name, info);
+                    n.vInfo = info;
                     if (n.info != nullptr) {
                         codeSemanticAnalyses(*n.info);
                         applyExpectedType(*n.info, n.type);
@@ -164,11 +168,12 @@ namespace nbuFrontend {
                             [&](VariableDeclareNode& param) {
                                 if (param.type.kind == Type::Kind::ENUM && param.type.pointerLevel == 0)
                                     param.type = globalEnumRegistry[param.type.name].backing_type;
-                                auto [size, alignment] = sizeAndAlignment(param.type);
-                                param.vInfo = SymboleInfo{param.type, offset, param.name, false, size};
+                                auto [elementSize, alignment] = sizeAndAlignment(param.type);
+                                const size_t size = param.length > 0 ? elementSize * param.length : elementSize;
+                                offset = (offset + alignment - 1) & ~(alignment - 1);
+                                param.vInfo = SymboleInfo{param.type, offset, param.name, false, size, param.length};
                                 scopeStack.back().emplace(param.name, param.vInfo);
                                 offset += size;
-                                offset = (offset + alignment - 1) & ~(alignment - 1);
                                 if (param.info != nullptr) {
                                     codeSemanticAnalyses(*param.info);
                                     applyExpectedType(*param.info, param.type);
@@ -315,10 +320,11 @@ namespace nbuFrontend {
                 }
                 if (n.type.kind == Type::Kind::ENUM && n.type.pointerLevel == 0)
                     n.type = globalEnumRegistry[n.type.name].backing_type;
-                auto [size, alignment] = sizeAndAlignment(n.type);
-                scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset, .name = n.name, .isGlobal = false, .size = size});
-                offset += size;
+                auto [elementSize, alignment] = sizeAndAlignment(n.type);
+                const size_t size = n.length > 0 ? elementSize * n.length : elementSize;
                 offset = (offset + alignment - 1) & ~(alignment - 1);
+                scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset, .name = n.name, .isGlobal = false, .size = size, .length = n.length});
+                offset += size;
                 n.vInfo = scopeStack.back()[n.name];
                 if (n.info != nullptr) {
                     codeSemanticAnalyses(*n.info);
@@ -365,6 +371,37 @@ namespace nbuFrontend {
                 else {
                     n.precision.pointerLevel -= n.derefLevel;
                 }
+            },
+            [this](ArrayAccessNode& n) {
+                SymboleInfo found{Type{.kind = Type::Kind::INT32}, 0};
+                bool resolved = false;
+                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
+                    const auto scoped = it->find(n.name);
+                    if (scoped != it->end()) {
+                        found = scoped->second;
+                        resolved = true;
+                        break;
+                    }
+                }
+                if (!resolved) {
+                    const auto global = globalSymbolTable.find(n.name);
+                    if (global != globalSymbolTable.end()) {
+                        found = global->second;
+                        resolved = true;
+                    }
+                }
+                if (!resolved)
+                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+
+                n.info = found;
+                n.precision = found.type;
+                if (found.length == 0)
+                    print_error(n.loc, "Variable "+n.name+" is not an array");
+
+                codeSemanticAnalyses(*n.index);
+                Type indexType = type_precision(*n.index);
+                if (indexType.pointerLevel > 0 || !isIntegerKind(indexType.kind))
+                    print_error(locationOf(*n.index), "Array index must be an integer");
             },
             [this](UnaryOpNode& n) {
                 codeSemanticAnalyses(*n.operand);
@@ -549,6 +586,21 @@ namespace nbuFrontend {
                     info.type.pointerLevel = 0;
                 return info;
             },
+            [&](const ArrayAccessNode& n) {
+                if (!n.info.name.empty())
+                    return n.info;
+
+                SymboleInfo info{Type{Type::Kind::INT32}, 0};
+                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
+                    const auto found = it->find(n.name);
+                    if (found != it->end())
+                        return found->second;
+                }
+                const auto global = globalSymbolTable.find(n.name);
+                if (global != globalSymbolTable.end())
+                    return global->second;
+                return info;
+            },
             [&](const StructAccessNode& n) {
                 SymboleInfo base = resolveVariable(*n.firstPart);
                 if (base.type.pointerLevel > 0) {
@@ -593,6 +645,7 @@ namespace nbuFrontend {
                     type.pointerLevel = 0;
                 return type;
             },
+            [this](const ArrayAccessNode& n) {return n.precision;},
             [this](const BinaryOpNode& n) {return resolve_type(type_precision(*n.left), type_precision(*n.right));},
             [this](const UnaryOpNode& n) {return type_precision(*n.operand);},
             [this](const FuncCallStmtNode& n) {return functions.at(n.name).retType;},

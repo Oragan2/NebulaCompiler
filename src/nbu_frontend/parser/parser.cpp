@@ -40,6 +40,7 @@ namespace nbuFrontend {
             [&](const BinaryOpNode& n) {os << "binaryOp";},
             [&](const VariableDeclareNode& n) {os << "varDecl";},
             [&](const VariableAccessNode& n) {os << "varAcc";},
+            [&](const ArrayAccessNode& n) {os << "arrayAcc";},
             [&](const UnaryOpNode& n) {os << "unaryOp";},
             [&](const IfStmtNode& n) {os << "if";},
             [&](const BlockStmtNode& n) {os << "block";},
@@ -152,7 +153,8 @@ namespace nbuFrontend {
                 consume(TokenType::SEMICOLON);
             return ret;
         }
-        if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT) {
+        if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT ||
+            tokens[cursor+1].type == TokenType::LBRACKET) {
             VariableModNode ret;
             ret.loc = tokenLocation(info);
             ret.variable = arena.allocate<ASTNode>(parse_primary());
@@ -277,9 +279,24 @@ namespace nbuFrontend {
         return type;
     }
 
+    size_t Parser::parse_array_length() {
+        if (peek().type != TokenType::LBRACKET)
+            return 0;
+        consume(TokenType::LBRACKET);
+        if (peek().type != TokenType::INT_SIGNED_32)
+            print_error("Array length must be a positive integer");
+        const Token lengthToken = consume(TokenType::INT_SIGNED_32);
+        const size_t length = std::stoull(lengthToken.val);
+        consume(TokenType::RBRACKET);
+        if (length == 0)
+            print_error("Array length must be greater than zero");
+        return length;
+    }
+
     ASTNode Parser::parse_variable_sentence(bool consumeSemicolon) {
         VariableDeclareNode ret;
         ret.type = parse_type();
+        ret.length = parse_array_length();
         ret.name = peek().val;
         ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);
@@ -341,7 +358,20 @@ namespace nbuFrontend {
                 consume(TokenType::IDENTIFIER);
                 ret = EnumAccessNode{.enumName = name, .enumMember = memName, .loc = tokenLocation(memberToken)};
             }
-            else ret = VariableAccessNode{.name = name, .loc = tokenLocation(nameToken)};
+            else {
+                ret = VariableAccessNode{.name = name, .loc = tokenLocation(nameToken)};
+                if (peek().type == TokenType::LBRACKET) {
+                    consume(TokenType::LBRACKET);
+                    ASTNode index = parse_expression(Precedence::LOWEST);
+                    consume(TokenType::RBRACKET);
+                    ret = ArrayAccessNode{
+                        .name = name,
+                        .precision = Type{Type::Kind::INT32},
+                        .index = arena.allocate<ASTNode>(index),
+                        .loc = tokenLocation(nameToken)
+                    };
+                }
+            }
             while (TokenType::DOT == peek().type) {
                 consume(TokenType::DOT);
                 const Token fieldToken = peek();
@@ -456,34 +486,39 @@ namespace nbuFrontend {
             }
             else {
                 Type type = parse_type();
+                const size_t length = parse_array_length();
                 std::string name = peek().val;
                 const SourceLocation loc = tokenLocation(peek());
                 consume(TokenType::IDENTIFIER);
-                if (peek().type == TokenType::LPARAM)
+                if (peek().type == TokenType::LPARAM) {
+                    if (length != 0)
+                        print_error("Functions cannot return arrays");
                     astnodes.push_back(parse_function(name, type, loc));
+                }
                 else
-                    astnodes.push_back(parse_variable_sentence(name, type, loc));
+                    astnodes.push_back(parse_variable_sentence(name, type, loc, length));
             }
             token = peek();
         }
         return astnodes;
     }
 
-    ASTNode Parser::parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc) {
+    ASTNode Parser::parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc, size_t length) {
         if (peek().type != TokenType::EQUAL) {
             consume(TokenType::SEMICOLON);
-            return VariableDeclareNode{ .name = name, .type = type, .info = nullptr, .loc = loc};
+            return VariableDeclareNode{ .name = name, .type = type, .length = length, .info = nullptr, .loc = loc};
         }
         consume(TokenType::EQUAL);
         ASTNode info = parse_expression(Precedence::LOWEST);
         consume(TokenType::SEMICOLON);
-        return VariableDeclareNode{.name = name, .type = type, .info = arena.allocate<ASTNode>(info), .loc = loc};
+        return VariableDeclareNode{.name = name, .type = type, .length = length, .info = arena.allocate<ASTNode>(info), .loc = loc};
     }
 
     ASTNode Parser::parse_parameter() {
         VariableDeclareNode ret;
         ret.info = nullptr;
         ret.type = parse_type();
+        ret.length = parse_array_length();
         ret.name = peek().val;
         ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);

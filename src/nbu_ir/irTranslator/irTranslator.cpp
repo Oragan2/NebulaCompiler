@@ -33,6 +33,7 @@ namespace nbuIR
             std::visit(overloads{
                 [&](const nbuFrontend::VariableDeclareNode& node) {
                     Val dst = Val(node.name, Val::Type::GLO, toIRType(node.type));
+                    dst.size = node.vInfo.size;
                     if (node.info != nullptr) {
                         Val init = translateGlobalInit(*node.info);
                         emitGlobalDeclaration(dst, init);
@@ -302,6 +303,13 @@ namespace nbuIR
                                   }
                                   return current;
                               },
+                              [&](const nbuFrontend::ArrayAccessNode& n)
+                              {
+                                  Val addr = translateAddr(n);
+                                  Val tmp = makeTemp(toIRType(n.precision));
+                                  emitRead(tmp, addr);
+                                  return tmp;
+                              },
                               [&](const nbuFrontend::UnaryOpNode& n)
                               {
                                   Val lf = TranslateExpr(*n.operand);
@@ -405,6 +413,26 @@ namespace nbuIR
                     current.valueType = toIRType(va.precision);
                 }
                 return current;
+            },
+            [&](const nbuFrontend::ArrayAccessNode& aa) -> Val {
+                Val base;
+                if (aa.info.isGlobal)
+                    base = Val(aa.info.name, Val::Type::GLO, toIRType(aa.info.type));
+                else
+                    base = Val(aa.info.stackOffset, Val::Type::LOC, toIRType(aa.info.type));
+
+                const size_t elementSize = aa.info.length > 0
+                    ? aa.info.size / aa.info.length
+                    : nbuFrontend::typeSizeOf(aa.info.type);
+                Val index = TranslateExpr(*aa.index);
+                Val scaledIndex = makeTemp(Type::U64);
+                emitBinary(nbuFrontend::TokenType::STAR, scaledIndex, index,
+                           Val(static_cast<int64_t>(elementSize), Type::U64));
+                Val addr = makeTemp(Type::U64);
+                emitBinary(nbuFrontend::TokenType::PLUS, addr, base, scaledIndex);
+                addr.isAddr = true;
+                addr.valueType = toIRType(aa.precision);
+                return addr;
             },
             [&](const nbuFrontend::StructAccessNode& sa) -> Val {
                 Val base = translateAddr(*sa.firstPart);

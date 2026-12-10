@@ -44,6 +44,8 @@ namespace nbuFrontend {
         RPARAM, //done
         LBRAK, //done
         RBRAK, //done
+        LBRACKET, //done
+        RBRACKET, //done
         COMMA, //done
         FLOAT64, //done
         FLOAT32, //done

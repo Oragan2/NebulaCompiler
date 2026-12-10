@@ -287,3 +287,90 @@ TEST(SemanticTest, TypesLiteralNodesFromSurroundingTypes) {
     ASSERT_TRUE(std::holds_alternative<IntAST>(*fNeg.operand));
     EXPECT_EQ(std::get<IntAST>(*fNeg.operand).precision.kind, Type::Kind::INT64);
 }
+
+
+TEST(SemanticTest, ComputesArrayStorageAndAccessTypes) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32[4] global;
+        int32 main() {
+            int64[3] local;
+            local[2] = 7;
+            int64 v = local[2];
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+
+    ASSERT_TRUE(sem.getGlobals().contains("global"));
+    const auto& globalInfo = sem.getGlobals().at("global");
+    EXPECT_EQ(globalInfo.size, 16u);
+    EXPECT_EQ(globalInfo.length, 4u);
+    EXPECT_EQ(globalInfo.type.kind, Type::Kind::INT32);
+
+    const auto& mainFn = std::get<FuncStmtNode>(sem.getNodes()[1]);
+    const auto& block = std::get<BlockStmtNode>(*mainFn.code);
+    const auto& localDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    EXPECT_EQ(localDecl.vInfo.size, 24u);
+    EXPECT_EQ(localDecl.vInfo.length, 3u);
+    EXPECT_EQ(localDecl.vInfo.type.kind, Type::Kind::INT64);
+
+    const auto& mod = std::get<VariableModNode>(*block.codes[1]);
+    ASSERT_TRUE(std::holds_alternative<ArrayAccessNode>(*mod.variable));
+    const auto& access = std::get<ArrayAccessNode>(*mod.variable);
+    EXPECT_EQ(access.precision.kind, Type::Kind::INT64);
+    EXPECT_EQ(access.info.length, 3u);
+    EXPECT_EQ(access.info.stackOffset, 0u);
+    ASSERT_TRUE(std::holds_alternative<IntAST>(*mod.info));
+    EXPECT_EQ(std::get<IntAST>(*mod.info).precision.kind, Type::Kind::INT64);
+}
+
+TEST(SemanticTest, RejectsIndexingNonArrayVariable) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32 value;
+            int32 x = value[0];
+            return x;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_GE(errors, 1);
+}
+
+TEST(SemanticTest, RejectsNonIntegerArrayIndex) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int32[3] values;
+            int32 x = values[1.5];
+            return x;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_GE(errors, 1);
+}
+
+
+TEST(SemanticTest, AlignsArrayStorageToElementAlignment) {
+    auto nodes = nbuTest::parseSource(R"(
+        int32 main() {
+            int8[3] bytes;
+            int64[2] words;
+            return 0;
+        }
+    )");
+    Semantic sem(nodes);
+    auto [errors, warnings] = sem.semanticAnalyses();
+    EXPECT_EQ(errors, 0);
+
+    const auto& mainFn = std::get<FuncStmtNode>(sem.getNodes()[0]);
+    const auto& block = std::get<BlockStmtNode>(*mainFn.code);
+    const auto& bytesDecl = std::get<VariableDeclareNode>(*block.codes[0]);
+    const auto& wordsDecl = std::get<VariableDeclareNode>(*block.codes[1]);
+    EXPECT_EQ(bytesDecl.vInfo.size, 3u);
+    EXPECT_EQ(bytesDecl.vInfo.stackOffset, 0u);
+    EXPECT_EQ(wordsDecl.vInfo.size, 16u);
+    EXPECT_EQ(wordsDecl.vInfo.stackOffset, 8u);
+}

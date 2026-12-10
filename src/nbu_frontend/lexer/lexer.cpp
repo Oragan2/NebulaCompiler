@@ -24,6 +24,8 @@ namespace nbuFrontend {
       {')', TokenType::RPARAM},
       {'{', TokenType::LBRAK},
       {'}', TokenType::RBRAK},
+      {'[', TokenType::LBRACKET},
+      {']', TokenType::RBRACKET},
       {',', TokenType::COMMA},
       {'.', TokenType::DOT}
   };
@@ -139,6 +141,10 @@ namespace nbuFrontend {
       return "{";
     case TokenType::RBRAK:
       return "}";
+    case TokenType::LBRACKET:
+      return "[";
+    case TokenType::RBRACKET:
+      return "]";
     case TokenType::COMMA:
       return ",";
     case TokenType::FLOAT32:

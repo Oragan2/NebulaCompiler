@@ -17,6 +17,7 @@ namespace nbuFrontend {
         struct BinaryOpNode,
         struct VariableDeclareNode,
         struct VariableAccessNode,
+        struct ArrayAccessNode,
         struct UnaryOpNode,
         struct IfStmtNode,
         struct BlockStmtNode,
@@ -69,6 +70,7 @@ namespace nbuFrontend {
     struct VariableDeclareNode {
         std::string name;
         Type type;
+        size_t length = 0;
         ASTNode* info;
         SymboleInfo vInfo;
         SourceLocation loc;
@@ -79,6 +81,14 @@ namespace nbuFrontend {
         Type precision;
         SymboleInfo info;
         unsigned int derefLevel = 0;
+        SourceLocation loc;
+    };
+
+    struct ArrayAccessNode {
+        std::string name;
+        Type precision;
+        SymboleInfo info;
+        ASTNode* index;
         SourceLocation loc;
     };
 
@@ -222,9 +232,10 @@ namespace nbuFrontend {
         ASTNode parse_function_call(const std::string& name, const SourceLocation& loc);
         ASTNode parse_return_sentence(bool consumeSemicolon = true);
         ASTNode parse_variable_sentence(bool consumeSemicolon = true);
-        ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc);
+        ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc, size_t length = 0);
         ASTNode parse_deref_sentence(bool consumeSemicolon = true);
         Type parse_type();
+        size_t parse_array_length();
         ASTNode parse_if_sentence();
         ASTNode parse_while_sentence();
         ASTNode parse_for_sentence();
