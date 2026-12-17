@@ -6,7 +6,6 @@
 #include <iostream>
 #include <list>
 #include <ostream>
-#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -16,18 +15,23 @@
 
 namespace ArgumentParser
 {
-    static std::unordered_map<ArgumentType, ArgumentValue> BaseValues = {
-        {ArgumentType::BOOLEAN, false},
-        {ArgumentType::INTEGER, 0},
-        {ArgumentType::FLOAT, 0.0F},
-        {ArgumentType::STRING, ""},
-        {ArgumentType::HELP, ""},
-    };
+    namespace {
+    auto getBaseValues() -> const std::unordered_map<ArgumentType, ArgumentValue>& {
+        static const std::unordered_map<ArgumentType, ArgumentValue> KBaseValues = {
+            {ArgumentType::BOOLEAN, false},
+            {ArgumentType::INTEGER, 0},
+            {ArgumentType::FLOAT, 0.0F},
+            {ArgumentType::STRING, ""},
+            {ArgumentType::HELP, ""},
+        };
+        return KBaseValues;
+    }
 
-    static auto ifValueInList(std::list<ArgumentValue> List, const ArgumentValue& Value) -> bool
+    auto ifValueInList(std::list<ArgumentValue> List, const ArgumentValue& Value) -> bool
     {
         return std::ranges::find(List, Value) != List.end() || List.empty();
     }
+    } // namespace
 
     ArgumentParserBuilder::ArgumentParserBuilder()
     {
@@ -36,7 +40,7 @@ namespace ArgumentParser
 
     void ArgumentParserBuilder::addArgument(const std::string& ShortV, const std::string& LongV, const std::string& Description, ArgumentType Argument)
     {
-        addArgument(ShortV, LongV, Description, Argument, BaseValues[Argument], std::list<ArgumentValue>());
+        addArgument(ShortV, LongV, Description, Argument, getBaseValues().at(Argument), std::list<ArgumentValue>());
     }
 
     void ArgumentParserBuilder::addArgument(const std::string& ShortV, const std::string& LongV, const std::string& Description, const ArgumentType Argument, const ArgumentValue& DefaultValue)
@@ -46,7 +50,7 @@ namespace ArgumentParser
 
     void ArgumentParserBuilder::addArgument(const std::string& ShortV, const std::string& LongV, const std::string& Description, ArgumentType Argument, const std::list<ArgumentValue>& PossibleValues)
     {
-        addArgument(ShortV,LongV,Description,Argument, BaseValues[Argument],PossibleValues);
+        addArgument(ShortV,LongV,Description,Argument, getBaseValues().at(Argument),PossibleValues);
     }
 
     void ArgumentParserBuilder::addArgument(const std::string& ShortV, const std::string& LongV, const std::string& Description, ArgumentType Argument, const ArgumentValue& DefaultValue, const std::list<ArgumentValue>& PossibleValues)
@@ -55,37 +59,37 @@ namespace ArgumentParser
     }
 
     void ArgumentParserBuilder::addSimpleArgument(const std::string& Name, const std::string &Description, ArgumentType Argument) {
-        if (std::ranges::any_of(arguments, [](const Argument& Arg) -> bool { return Arg.is_simple_value; })) {
+        if (std::ranges::any_of(arguments, [](const struct Argument& Arg) -> bool { return Arg.is_simple_value; })) {
             throw std::logic_error("Only one simple argument can be defined");
         }
-        arguments.emplace_back(Name,"<"+Name+">",Description,Argument,true,BaseValues[Argument],std::list<ArgumentValue>());
+        arguments.emplace_back(Name,"<"+Name+">",Description,Argument,true,getBaseValues().at(Argument),std::list<ArgumentValue>());
     }
 
     auto ArgumentParserBuilder::build() -> ArgumentParser
     {
-        return {arguments};
+        return ArgumentParser(arguments);
     }
 
-    ArgumentParser::ArgumentParser(const std::vector<Argument>& Arguments) : arguments(Arguments) {}
+    ArgumentParser::ArgumentParser(const std::vector<Argument>& Arguments) : Arguments(Arguments) {}
 
-    auto ArgumentParser::parse(int Argc, char* Argv[]) -> std::unordered_map<std::string, ArgumentValue>
+    auto ArgumentParser::parse(int Argc, std::span<char*> Argv) -> std::unordered_map<std::string, ArgumentValue>
     {
         std::unordered_map<std::string, ArgumentValue> Ret;
 
-        const auto SimpleArgument = std::ranges::find_if(arguments, [](const Argument& Arg) -> bool {
+        const auto SimpleArgument = std::ranges::find_if(Arguments, [](const Argument& Arg) -> bool {
             return Arg.is_simple_value;
         });
-        if (SimpleArgument != arguments.end()) {
+        if (SimpleArgument != Arguments.end()) {
             Ret[SimpleArgument->shortV] = ArgumentList();
         }
 
         for (int I = 1; I < Argc; I++)
         {
-            const std::string Arg = Argv[I];
+            const std::string Arg(Argv[I]);
 
             if (!Arg.empty() && Arg[0] != '-')
             {
-                if (SimpleArgument == arguments.end()) { continue;
+                if (SimpleArgument == Arguments.end()) { continue;
 }
 
                 ArgumentValue Value;
@@ -112,16 +116,18 @@ namespace ArgumentParser
                 continue;
             }
 
-            auto const Itv = std::ranges::find(arguments,, Arg);
-            if (Itv == arguments.end() || Itv->is_simple_value) { continue;
+            auto const Itv = std::ranges::find_if(Arguments, [&](const Argument& Argument) {
+                return Argument == Arg;
+            });
+            if (Itv == Arguments.end() || Itv->is_simple_value) { continue;
 }
             if (Itv->type == ArgumentType::HELP)
             {
-                for (Argument const& ArgHelp : arguments)
+                for (Argument const& ArgHelp : Arguments)
                 {
                     std::cout << ArgHelp.shortV << " " << ArgHelp.longV << "\t" << ArgHelp.description << '\n';
                 }
-                std::exit(EXIT_SUCCESS);
+                std::exit(EXIT_SUCCESS); // NOLINT(concurrency-mt-unsafe)
             }
             if (Itv->type != ArgumentType::BOOLEAN && I + 1 >= Argc) {
                 throw std::runtime_error("Missing value for " + Itv->shortV);
@@ -133,7 +139,7 @@ namespace ArgumentParser
                     }
                 break;
                 case ArgumentType::INTEGER: {
-                        int V = std::stoi(Argv[++I]);
+                        int V = std::stoi(std::string(Argv[++I]));
                         if (!ifValueInList(Itv->possibleValues, V)) { throw std::logic_error("Value is not inside the possible values");
 }
                         Ret[Itv->shortV] = V;
@@ -141,7 +147,7 @@ namespace ArgumentParser
                     break;
                 case ArgumentType::FLOAT:
                     {
-                        float V = std::stof(Argv[++I]);
+                        float V = std::stof(std::string(Argv[I]));
                         if (!ifValueInList(Itv->possibleValues, V)) { throw std::logic_error("Value is not inside the possible values");
 }
                         Ret[Itv->shortV] = V;
@@ -149,7 +155,7 @@ namespace ArgumentParser
                     break;
                 case ArgumentType::STRING:
                     {
-                        std::string V = Argv[++I];
+                        const std::string V = std::string(Argv[I]);
                         if (!ifValueInList(Itv->possibleValues, V)) { throw std::logic_error("Value is not inside the possible values");
 }
                         Ret[Itv->shortV] = V;
@@ -159,7 +165,7 @@ namespace ArgumentParser
                     break;
             }
         }
-        for (const auto& const Arg : arguments)
+        for (const auto& Arg : Arguments)
         {
             if (Arg.is_simple_value) { continue;
 }
@@ -170,13 +176,8 @@ namespace ArgumentParser
         return Ret;
     }
 
-    auto Argument::operator==(const Argument& A) const -> bool
+    auto operator==(const Argument& Lhs, const std::string& Rhs) -> bool
     {
-        return shortV == A.shortV && longV == A.longV;
-    }
-
-    auto Argument::operator==(const std::string& S) const -> bool
-    {
-        return shortV == S || longV == S;
+        return Lhs.shortV == Rhs || Lhs.longV == Rhs;
     }
 }

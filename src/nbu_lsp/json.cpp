@@ -1,4 +1,6 @@
 #include "json.h"
+
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -23,7 +25,7 @@ void escapeString(std::string& Out, const std::string& S) {
             case '\t': Out += "\\t"; break;
             default:
                 if (C < 0x20) {
-                    char Buf[8];
+                    char *Buf{};
                     std::snprintf(Buf, sizeof(Buf), "\\u%04x", C);
                     Out += Buf;
                 } else {
@@ -72,13 +74,13 @@ void dumpTo(std::string& Out, const Json& J) {
 
 class Parser {
 public:
-    explicit Parser(const std::string& S) : Src(S), {}
+    explicit Parser(const std::string& S) : Src(S) {}
 
     auto parseValue() -> Json {
         skipWs();
-        if (pos >= Src.size()) { throw std::runtime_error("Unexpected end of JSON");
+        if (Pos >= Src.size()) { throw std::runtime_error("Unexpected end of JSON");
 }
-        char const C = Src[pos];
+        char const C = Src[Pos];
         if (C == 'n') { return parseNull();
 }
         if (C == 't' || C == 'f') { return parseBool();
@@ -96,44 +98,44 @@ public:
 
 private:
     const std::string& Src;
-    size_t pos{0};
+    size_t Pos{0};
 
     void skipWs() {
-        while (pos < Src.size() && (std::isspace(static_cast<unsigned char>(Src[pos])) != 0)) { ++pos;
+        while (Pos < Src.size() && (std::isspace(static_cast<unsigned char>(Src[Pos])) != 0)) { ++Pos;
 }
     }
 
     auto parseNull() -> Json {
-        if (Src.compare(pos, 4, "null") == 0) {
-            pos += 4;
+        if (Src.compare(Pos, 4, "null") == 0) {
+            Pos += 4;
             return {nullptr};
         }
         throw std::runtime_error("Invalid null");
     }
 
     auto parseBool() -> Json {
-        if (Src.compare(pos, 4, "true") == 0) {
-            pos += 4;
+        if (Src.compare(Pos, 4, "true") == 0) {
+            Pos += 4;
             return {true};
         }
-        if (Src.compare(pos, 5, "false") == 0) {
-            pos += 5;
+        if (Src.compare(Pos, 5, "false") == 0) {
+            Pos += 5;
             return {false};
         }
         throw std::runtime_error("Invalid bool");
     }
 
     auto parseString() -> std::string {
-        ++pos; // skip '"'
+        ++Pos; // skip '"'
         std::string Out;
-        while (pos < Src.size()) {
-            char const C = Src[pos++];
+        while (Pos < Src.size()) {
+            char const C = Src[Pos++];
             if (C == '"') { return Out;
 }
             if (C == '\\') {
-                if (pos >= Src.size()) { throw std::runtime_error("Unterminated escape");
+                if (Pos >= Src.size()) { throw std::runtime_error("Unterminated escape");
 }
-                char const E = Src[pos++];
+                char const E = Src[Pos++];
                 switch (E) {
                     case '"': Out.push_back('"'); break;
                     case '\\': Out.push_back('\\'); break;
@@ -144,10 +146,10 @@ private:
                     case 'r': Out.push_back('\r'); break;
                     case 't': Out.push_back('\t'); break;
                     case 'u': {
-                        if (pos + 4 > Src.size()) { throw std::runtime_error("Bad unicode escape");
+                        if (Pos + 4 > Src.size()) { throw std::runtime_error("Bad unicode escape");
 }
-                        unsigned int const Cp = std::stoul(Src.substr(pos, 4), nullptr, 16);
-                        pos += 4;
+                        unsigned int const Cp = std::stoul(Src.substr(Pos, 4), nullptr, 16);
+                        Pos += 4;
                         if (Cp < 0x80) { Out.push_back(static_cast<char>(Cp));
                         } else { Out.push_back('?');
 }
@@ -163,83 +165,83 @@ private:
     }
 
     auto parseNumber() -> Json {
-        size_t const Start = pos;
-        if (Src[pos] == '-') { ++pos;
+        size_t const Start = Pos;
+        if (Src[Pos] == '-') { ++Pos;
 }
-        while (pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[pos])) != 0)) { ++pos;
+        while (Pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[Pos])) != 0)) { ++Pos;
 }
         bool IsFloat = false;
-        if (pos < Src.size() && Src[pos] == '.') {
+        if (Pos < Src.size() && Src[Pos] == '.') {
             IsFloat = true;
-            ++pos;
-            while (pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[pos])) != 0)) { ++pos;
+            ++Pos;
+            while (Pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[Pos])) != 0)) { ++Pos;
 }
         }
-        if (pos < Src.size() && (Src[pos] == 'e' || Src[pos] == 'E')) {
+        if (Pos < Src.size() && (Src[Pos] == 'e' || Src[Pos] == 'E')) {
             IsFloat = true;
-            ++pos;
-            if (pos < Src.size() && (Src[pos] == '+' || Src[pos] == '-')) { ++pos;
+            ++Pos;
+            if (Pos < Src.size() && (Src[Pos] == '+' || Src[Pos] == '-')) { ++Pos;
 }
-            while (pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[pos])) != 0)) { ++pos;
+            while (Pos < Src.size() && (std::isdigit(static_cast<unsigned char>(Src[Pos])) != 0)) { ++Pos;
 }
         }
-        std::string const NumStr = Src.substr(Start, pos - Start);
+        std::string const NumStr = Src.substr(Start, Pos - Start);
         if (IsFloat) { return {std::stod(NumStr)};
 }
         return {static_cast<int64_t>(std::stoll(NumStr))};
     }
 
     auto parseArray() -> Json {
-        ++pos; // '['
+        ++Pos; // '['
         JsonArray Arr;
         skipWs();
-        if (pos < Src.size() && Src[pos] == ']') {
-            ++pos;
+        if (Pos < Src.size() && Src[Pos] == ']') {
+            ++Pos;
             return {std::move(Arr)};
         }
         while (true) {
             Arr.push_back(parseValue());
             skipWs();
-            if (pos >= Src.size()) { throw std::runtime_error("Unterminated array");
+            if (Pos >= Src.size()) { throw std::runtime_error("Unterminated array");
 }
-            if (Src[pos] == ']') {
-                ++pos;
+            if (Src[Pos] == ']') {
+                ++Pos;
                 return {std::move(Arr)};
             }
-            if (Src[pos] != ',') { throw std::runtime_error("Expected ',' in array");
+            if (Src[Pos] != ',') { throw std::runtime_error("Expected ',' in array");
 }
-            ++pos;
+            ++Pos;
         }
     }
 
     auto parseObject() -> Json {
-        ++pos; // '{'
+        ++Pos; // '{'
         JsonObject Obj;
         skipWs();
-        if (pos < Src.size() && Src[pos] == '}') {
-            ++pos;
+        if (Pos < Src.size() && Src[Pos] == '}') {
+            ++Pos;
             return {std::move(Obj)};
         }
         while (true) {
             skipWs();
-            if (pos >= Src.size() || Src[pos] != '"') { throw std::runtime_error("Expected string key");
+            if (Pos >= Src.size() || Src[Pos] != '"') { throw std::runtime_error("Expected string key");
 }
             std::string Key = parseString();
             skipWs();
-            if (pos >= Src.size() || Src[pos] != ':') { throw std::runtime_error("Expected ':'");
+            if (Pos >= Src.size() || Src[Pos] != ':') { throw std::runtime_error("Expected ':'");
 }
-            ++pos;
+            ++Pos;
             Obj[std::move(Key)] = parseValue();
             skipWs();
-            if (pos >= Src.size()) { throw std::runtime_error("Unterminated object");
+            if (Pos >= Src.size()) { throw std::runtime_error("Unterminated object");
 }
-            if (Src[pos] == '}') {
-                ++pos;
+            if (Src[Pos] == '}') {
+                ++Pos;
                 return {std::move(Obj)};
             }
-            if (Src[pos] != ',') { throw std::runtime_error("Expected ',' in object");
+            if (Src[Pos] != ',') { throw std::runtime_error("Expected ',' in object");
 }
-            ++pos;
+            ++Pos;
         }
     }
 };

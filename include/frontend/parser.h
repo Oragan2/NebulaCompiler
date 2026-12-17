@@ -258,7 +258,7 @@ namespace nbuFrontend {
         ASTNode parse_while_sentence();
         ASTNode parse_for_sentence();
         ASTNode parse_block();
-        ASTNode parse_function(const std::string& name, Type retValue, const SourceLocation& loc);
+        ASTNode parse_function(const std::string& name, const Type& retValue, const SourceLocation& loc);
         ASTNode parse_parameter();
         ASTNode parse_expression(int precedence);
         ASTNode parse_primary();

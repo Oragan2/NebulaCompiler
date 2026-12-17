@@ -286,12 +286,12 @@ auto LspServer::run() -> int {
         if (ContentLength == 0) { continue;
 }
 
-        std::string body(ContentLength, '\0');
-        in_.read(body.data(), static_cast<std::streamsize>(ContentLength));
+        std::string Body(ContentLength, '\0');
+        in_.read(Body.data(), static_cast<std::streamsize>(ContentLength));
         if (!in_) { break;
 }
 
-        if (!handleMessage(body)) { break;
+        if (!handleMessage(Body)) { break;
 }
     }
     return shutdownRequested_ ? 0 : 1;

@@ -16,7 +16,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <utility>
 #include <vector>
 
 namespace nbuLSP {
@@ -38,24 +37,30 @@ auto rangeToJson(const Range& R) -> Json {
 namespace {
 
 struct LspTok {
-    enum class Kind { Ident, Number, Symbol, Eof };
-    Kind kind = Kind::Eof;
-    std::string text;
-    Range range;
+    enum class Kind : uint8_t { Ident, Number, Symbol, Eof };
+    Kind TokKind = Kind::Eof;
+    std::string Text;
+    nbuLSP::Range Range;
 };
 
-const std::unordered_set<std::string> KTypeKeywords = {
-    "int8", "int16", "int32", "int64",
-    "uint8", "uint16", "uint32", "uint64",
-    "float32", "float64", "vaddr", "paddr", "void",
-};
+auto getTypeKeywords() -> const std::unordered_set<std::string>& {
+    static const std::unordered_set<std::string> KTypeKeywords = {
+        "int8", "int16", "int32", "int64",
+        "uint8", "uint16", "uint32", "uint64",
+        "float32", "float64", "vaddr", "paddr", "void",
+    };
+    return KTypeKeywords;
+}
 
-const std::unordered_set<std::string> KKeywords = {
-    "return", "if", "else", "enum", "struct", "asm",
-    "int8", "int16", "int32", "int64",
-    "uint8", "uint16", "uint32", "uint64",
-    "float32", "float64", "vaddr", "paddr", "void",
-};
+auto getKeywords() -> const std::unordered_set<std::string>& {
+    static const std::unordered_set<std::string> KKeywords = {
+        "return", "if", "else", "enum", "struct", "asm",
+        "int8", "int16", "int32", "int64",
+        "uint8", "uint16", "uint32", "uint64",
+        "float32", "float64", "vaddr", "paddr", "void",
+    };
+    return KKeywords;
+}
 
 auto isIdentStart(char C) -> bool {
     return (std::isalpha(static_cast<unsigned char>(C)) != 0) || C == '_';
@@ -106,30 +111,30 @@ auto tokenizeSource(const std::string& Text) -> std::vector<LspTok> {
             continue;
         }
         if (isIdentStart(C)) {
-            int StartCol = Col;
+            int const StartCol = Col;
             size_t const Start = I;
             while (I < N && isIdentChar(Text[I])) {
                 ++I;
                 ++Col;
             }
             Toks.push_back(LspTok{
-                .kind=LspTok::Kind::Ident,
-                .text=Text.substr(Start, I - Start),
-                .range=Range{.start={.line=Line, .character=StartCol}, .end={.line=Line, .character=Col}},
+                .TokKind=LspTok::Kind::Ident,
+                .Text=Text.substr(Start, I - Start),
+                .Range=Range{.start={.line=Line, .character=StartCol}, .end={.line=Line, .character=Col}},
             });
             continue;
         }
         if (std::isdigit(static_cast<unsigned char>(C)) != 0) {
-            int StartCol = Col;
+            int const StartCol = Col;
             size_t const Start = I;
             while (I < N && ((std::isdigit(static_cast<unsigned char>(Text[I])) != 0) || Text[I] == '.')) {
                 ++I;
                 ++Col;
             }
             Toks.push_back(LspTok{
-                .kind=LspTok::Kind::Number,
-                .text=Text.substr(Start, I - Start),
-                .range=Range{.start={.line=Line, .character=StartCol}, .end={.line=Line, .character=Col}},
+                .TokKind=LspTok::Kind::Number,
+                .Text=Text.substr(Start, I - Start),
+                .Range=Range{.start={.line=Line, .character=StartCol}, .end={.line=Line, .character=Col}},
             });
             continue;
         }
@@ -139,9 +144,9 @@ auto tokenizeSource(const std::string& Text) -> std::vector<LspTok> {
             if (Two == "::" || Two == "==" || Two == "!=" || Two == "<=" || Two == ">=" ||
                 Two == "<<" || Two == ">>" || Two == "&&" || Two == "||" || Two == "^^") {
                 Toks.push_back(LspTok{
-                    .kind=LspTok::Kind::Symbol,
-                    .text=Two,
-                    .range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col + 2}},
+                    .TokKind=LspTok::Kind::Symbol,
+                    .Text=Two,
+                    .Range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col + 2}},
                 });
                 I += 2;
                 Col += 2;
@@ -149,14 +154,14 @@ auto tokenizeSource(const std::string& Text) -> std::vector<LspTok> {
             }
         }
         Toks.push_back(LspTok{
-            .kind=LspTok::Kind::Symbol,
-            .text=std::string(1, C),
-            .range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col + 1}},
+            .TokKind=LspTok::Kind::Symbol,
+            .Text=std::string(1, C),
+            .Range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col + 1}},
         });
         ++I;
         ++Col;
     }
-    Toks.push_back(LspTok{.kind=LspTok::Kind::Eof, .text="", .range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col}}});
+    Toks.push_back(LspTok{.TokKind=LspTok::Kind::Eof, .Text="", .Range=Range{.start={.line=Line, .character=Col}, .end={.line=Line, .character=Col}}});
     return Toks;
 }
 
@@ -215,7 +220,7 @@ void runCompilerDiagnostics(const std::string& Text, std::vector<Diagnostic>& Ou
 }
         Diagnostic D;
         D.range = Range{.start={.line=0, .character=0}, .end={.line=0, .character=1}};
-        D.severity = (ErrLine.starts_with("Warning")) ? 2 : 1;
+        D.severity = ErrLine.starts_with("Warning") ? 2 : 1;
         D.message = ErrLine;
         OutDiags.push_back(std::move(D));
     }
@@ -238,52 +243,56 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
     std::unordered_map<std::string, int> FuncIds;
     std::unordered_map<std::string, int> GlobalVarIds;
 
-    auto const IsTypeName = [&](const std::string& name) -> bool {
-        return KTypeKeywords.contains(name) || StructIds.contains(name) || EnumIds.contains(name);
+    auto const IsTypeName = [&](const std::string& Name) -> bool {
+        return getTypeKeywords().contains(Name) || StructIds.contains(Name) || EnumIds.contains(Name);
     };
 
     // Pass 1: Index top-level structs, enums, functions, and globals
     int BraceDepth = 0;
     for (size_t I = 0; I + 1 < N; ++I) {
         const auto& T = Toks[I];
-        if (T.text == "{") { ++BraceDepth; continue; }
-        if (T.text == "}") { if (BraceDepth > 0) { --BraceDepth; 
+        if (T.Text == "{") { ++BraceDepth; continue; }
+        if (T.Text == "}") { if (BraceDepth > 0) { --BraceDepth; 
 }continue; }
         if (BraceDepth != 0) { continue;
 }
 
         // enum Name { A = 1, B }
-        if (T.kind == LspTok::Kind::Ident && T.text == "enum" && I + 2 < N && Toks[I + 1].kind == LspTok::Kind::Ident) {
-            std::string const EnumName = Toks[I + 1].text;
+        if (T.TokKind == LspTok::Kind::Ident && T.Text == "enum" && I + 2 < N && Toks[I + 1].TokKind == LspTok::Kind::Ident) {
+            std::string const EnumName = Toks[I + 1].Text;
             SymbolDef Edef;
             Edef.name = EnumName;
             Edef.typeStr = "enum " + EnumName;
             Edef.detail = "enum " + EnumName;
             Edef.kind = SymbolKind::Enum;
-            Edef.defRange = Toks[I + 1].range;
+            Edef.defRange = Toks[I + 1].Range;
             int const Eid = addSymbol(Idx, std::move(Edef));
             EnumIds[EnumName] = Eid;
-            Idx.refs.push_back(SymbolRef{.symbolId=Eid, .range=Toks[I + 1].range});
+            Idx.refs.push_back(SymbolRef{.symbolId=Eid, .range=Toks[I + 1].Range});
 
             // Scan enum body
             size_t J = I + 2;
-            if (J < N && Toks[J].text == "{") {
+            if (J < N && Toks[J].Text == "{") {
                 ++J;
                 int NextVal = 0;
-                while (J < N && Toks[J].text != "}") {
-                    if (Toks[J].kind == LspTok::Kind::Ident) {
-                        std::string const MName = Toks[J].text;
-                        Range const MRange = Toks[J].range;
+                while (J < N && Toks[J].Text != "}") {
+                    if (Toks[J].TokKind == LspTok::Kind::Ident) {
+                        std::string const MName = Toks[J].Text;
+                        Range const MRange = Toks[J].Range;
                         int Val = NextVal;
-                        if (J + 2 < N && Toks[J + 1].text == "=" && Toks[J + 2].kind == LspTok::Kind::Number) {
-                            Val = std::stoi(Toks[J + 2].text);
+                        if (J + 2 < N && Toks[J + 1].Text == "=" && Toks[J + 2].TokKind == LspTok::Kind::Number) {
+                            Val = std::stoi(Toks[J + 2].Text);
                             J += 2;
                         }
                         NextVal = Val + 1;
                         SymbolDef Mdef;
                         Mdef.name = MName;
                         Mdef.typeStr = EnumName;
-                        Mdef.detail = EnumName + "::" + MName + " = " + std::to_string(Val);
+                        Mdef.detail = EnumName;
+                        Mdef.detail += "::";
+                        Mdef.detail += MName;
+                        Mdef.detail += " = ";
+                        Mdef.detail += std::to_string(Val);
                         Mdef.kind = SymbolKind::EnumMember;
                         Mdef.defRange = MRange;
                         Mdef.parentName = EnumName;
@@ -298,32 +307,32 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
         }
 
         // struct Name { type field, ... }
-        if (T.kind == LspTok::Kind::Ident && T.text == "struct" && I + 2 < N && Toks[I + 1].kind == LspTok::Kind::Ident) {
-            std::string const StructName = Toks[I + 1].text;
+        if (T.TokKind == LspTok::Kind::Ident && T.Text == "struct" && I + 2 < N && Toks[I + 1].TokKind == LspTok::Kind::Ident) {
+            std::string const StructName = Toks[I + 1].Text;
             SymbolDef Sdef;
             Sdef.name = StructName;
             Sdef.typeStr = "struct " + StructName;
             Sdef.detail = "struct " + StructName;
             Sdef.kind = SymbolKind::Struct;
-            Sdef.defRange = Toks[I + 1].range;
+            Sdef.defRange = Toks[I + 1].Range;
             int const Sid = addSymbol(Idx, std::move(Sdef));
             StructIds[StructName] = Sid;
-            Idx.refs.push_back(SymbolRef{.symbolId=Sid, .range=Toks[I + 1].range});
+            Idx.refs.push_back(SymbolRef{.symbolId=Sid, .range=Toks[I + 1].Range});
 
             size_t J = I + 2;
-            if (J < N && Toks[J].text == "{") {
+            if (J < N && Toks[J].Text == "{") {
                 ++J;
-                while (J < N && Toks[J].text != "}") {
-                    if (Toks[J].kind == LspTok::Kind::Ident && J + 1 < N && Toks[J + 1].kind == LspTok::Kind::Ident) {
+                while (J < N && Toks[J].Text != "}") {
+                    if (Toks[J].TokKind == LspTok::Kind::Ident && J + 1 < N && Toks[J + 1].TokKind == LspTok::Kind::Ident) {
                         SymbolDef Fdef;
-                        Fdef.name = Toks[J + 1].text;
-                        Fdef.typeStr = Toks[J].text;
-                        Fdef.detail = Toks[J].text + " " + StructName + "." + Toks[J + 1].text;
+                        Fdef.name = Toks[J + 1].Text;
+                        Fdef.typeStr = Toks[J].Text;
+                        Fdef.detail = Toks[J].Text + " " + StructName + "." + Toks[J + 1].Text;
                         Fdef.kind = SymbolKind::Field;
-                        Fdef.defRange = Toks[J + 1].range;
+                        Fdef.defRange = Toks[J + 1].Range;
                         Fdef.parentName = StructName;
                         int const Fid = addSymbol(Idx, std::move(Fdef));
-                        Idx.refs.push_back(SymbolRef{.symbolId=Fid, .range=Toks[J + 1].range});
+                        Idx.refs.push_back(SymbolRef{.symbolId=Fid, .range=Toks[J + 1].Range});
                         J += 2;
                     } else {
                         ++J;
@@ -335,12 +344,12 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
         }
 
         // Function or global variable: <type> <name> ...
-        if (T.kind == LspTok::Kind::Ident && IsTypeName(T.text) && I + 2 < N && Toks[I + 1].kind == LspTok::Kind::Ident) {
-            std::string const TypeName = T.text;
-            std::string const Name = Toks[I + 1].text;
-            Range const NameRange = Toks[I + 1].range;
+        if (T.TokKind == LspTok::Kind::Ident && IsTypeName(T.Text) && I + 2 < N && Toks[I + 1].TokKind == LspTok::Kind::Ident) {
+            std::string const TypeName = T.Text;
+            std::string const Name = Toks[I + 1].Text;
+            Range const NameRange = Toks[I + 1].Range;
 
-            if (Toks[I + 2].text == "(") {
+            if (Toks[I + 2].Text == "(") {
                 // Function declaration
                 SymbolDef Fdef;
                 Fdef.name = Name;
@@ -348,20 +357,25 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
                 Fdef.kind = SymbolKind::Function;
                 Fdef.defRange = NameRange;
 
-                std::string Sig = TypeName + " " + Name + "(";
+                std::string Sig = TypeName;
+                Sig += ' ';
+                Sig += Name;
+                Sig += '(';
                 size_t J = I + 3;
                 bool FirstParam = true;
                 std::vector<std::pair<std::string, Range>> ParamDefs;
-                while (J < N && Toks[J].text != ")") {
-                    if (Toks[J].kind == LspTok::Kind::Ident && J + 1 < N && Toks[J + 1].kind == LspTok::Kind::Ident) {
-                        std::string const PType = Toks[J].text;
-                        std::string const PName = Toks[J + 1].text;
+                while (J < N && Toks[J].Text != ")") {
+                    if (Toks[J].TokKind == LspTok::Kind::Ident && J + 1 < N && Toks[J + 1].TokKind == LspTok::Kind::Ident) {
+                        std::string const PType = Toks[J].Text;
+                        std::string const PName = Toks[J + 1].Text;
                         if (!FirstParam) { Sig += ", ";
 }
                         FirstParam = false;
-                        Sig += PType + " " + PName;
+                        Sig += PType;
+                        Sig += ' ';
+                        Sig += PName;
                         Fdef.params.emplace_back(PType, PName);
-                        ParamDefs.emplace_back(PType + " " + PName, Toks[J + 1].range);
+                        ParamDefs.emplace_back(std::string(PType + ' ').append(PName), Toks[J + 1].Range);
                         J += 2;
                     } else {
                         ++J;
@@ -371,26 +385,26 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
                 Fdef.detail = Sig;
 
                 // Find function body end line
-                int const BodyStartLine = Toks[J].range.start.line;
+                int const BodyStartLine = Toks[J].Range.start.line;
                 int BodyEndLine = BodyStartLine;
                 size_t K = J + 1;
-                if (K < N && Toks[K].text == "{") {
+                if (K < N && Toks[K].Text == "{") {
                     int D = 0;
                     while (K < N) {
-                        if (Toks[K].text == "{") { { ++D;
-                        } } else if (Toks[K].text == "}") {
+                        if (Toks[K].Text == "{") { { ++D;
+                        } } else if (Toks[K].Text == "}") {
                             --D;
                             if (D == 0) {
-                                BodyEndLine = Toks[K].range.end.line;
+                                BodyEndLine = Toks[K].Range.end.line;
                                 break;
                             }
                         }
                         ++K;
                     }
                 } else {
-                    while (K < N && Toks[K].text != ";") { ++K;
+                    while (K < N && Toks[K].Text != ";") { ++K;
 }
-                    if (K < N) { BodyEndLine = Toks[K].range.end.line;
+                    if (K < N) { BodyEndLine = Toks[K].Range.end.line;
 }
                 }
                 Fdef.scopeStartLine = BodyStartLine;
@@ -405,7 +419,10 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
                     SymbolDef Pdef;
                     Pdef.name = PName;
                     Pdef.typeStr = PType;
-                    Pdef.detail = "(parameter) " + PType + " " + PName;
+                    Pdef.detail = "(parameter) ";
+                    Pdef.detail += PType;
+                    Pdef.detail += ' ';
+                    Pdef.detail += PName;
                     Pdef.kind = SymbolKind::Parameter;
                     Pdef.defRange = ParamDefs[P].second;
                     Pdef.scopeStartLine = BodyStartLine;
@@ -418,7 +435,10 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
                 SymbolDef Vdef;
                 Vdef.name = Name;
                 Vdef.typeStr = TypeName;
-                Vdef.detail = "(global) " + TypeName + " " + Name;
+                Vdef.detail = "(global) ";
+                Vdef.detail += TypeName;
+                Vdef.detail += ' ';
+                Vdef.detail += Name;
                 Vdef.kind = SymbolKind::Variable;
                 Vdef.defRange = NameRange;
                 int const Vid = addSymbol(Idx, std::move(Vdef));
@@ -431,12 +451,12 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
     // Pass 2: Index local variables, references, member accesses, and call-site inlay hints
     // Track function scopes
     for (size_t I = 0; I + 1 < N; ++I) {
-        const auto& t = Toks[I];
+        const auto& T = Toks[I];
 
         // Local variable declaration: <type> <ident> (= or ;), inside a function
-        if (t.kind == LspTok::Kind::Ident && IsTypeName(t.text) && I + 2 < N &&
-            Toks[I + 1].kind == LspTok::Kind::Ident && Toks[I + 2].text != "(") {
-            int const Line = t.range.start.line;
+        if (T.TokKind == LspTok::Kind::Ident && IsTypeName(T.Text) && I + 2 < N &&
+            Toks[I + 1].TokKind == LspTok::Kind::Ident && Toks[I + 2].Text != "(") {
+            int const Line = T.Range.start.line;
             // Check if inside any function body
             const SymbolDef* EnclosingFn = nullptr;
             for (const auto& S : Idx.symbols) {
@@ -447,28 +467,28 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
             }
             if (EnclosingFn != nullptr) {
                 SymbolDef Ldef;
-                Ldef.name = Toks[I + 1].text;
-                Ldef.typeStr = t.text;
-                Ldef.detail = "(local) " + t.text + " " + Toks[I + 1].text;
+                Ldef.name = Toks[I + 1].Text;
+                Ldef.typeStr = T.Text;
+                Ldef.detail = "(local) " + T.Text + " " + Toks[I + 1].Text;
                 Ldef.kind = SymbolKind::Variable;
-                Ldef.defRange = Toks[I + 1].range;
+                Ldef.defRange = Toks[I + 1].Range;
                 Ldef.scopeStartLine = Line;
                 Ldef.scopeEndLine = EnclosingFn->scopeEndLine;
                 int const Lid = addSymbol(Idx, std::move(Ldef));
-                Idx.refs.push_back(SymbolRef{.symbolId=Lid, .range=Toks[I + 1].range});
+                Idx.refs.push_back(SymbolRef{.symbolId=Lid, .range=Toks[I + 1].Range});
                 ++I;
                 continue;
             }
         }
 
         // Enum::Member
-        if (t.kind == LspTok::Kind::Ident && I + 2 < N && Toks[I + 1].text == "::" && Toks[I + 2].kind == LspTok::Kind::Ident) {
-            auto const Eit = EnumIds.find(t.text);
+        if (T.TokKind == LspTok::Kind::Ident && I + 2 < N && Toks[I + 1].Text == "::" && Toks[I + 2].TokKind == LspTok::Kind::Ident) {
+            auto const Eit = EnumIds.find(T.Text);
             if (Eit != EnumIds.end()) {
-                Idx.refs.push_back(SymbolRef{.symbolId=Eit->second, .range=t.range});
+                Idx.refs.push_back(SymbolRef{.symbolId=Eit->second, .range=T.Range});
                 for (const auto& S : Idx.symbols) {
-                    if (S.kind == SymbolKind::EnumMember && S.parentName == t.text && S.name == Toks[I + 2].text) {
-                        Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=Toks[I + 2].range});
+                    if (S.kind == SymbolKind::EnumMember && S.parentName == T.Text && S.name == Toks[I + 2].Text) {
+                        Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=Toks[I + 2].Range});
                         break;
                     }
                 }
@@ -478,23 +498,23 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
         }
 
         // var.field
-        if (t.kind == LspTok::Kind::Ident && I + 2 < N && Toks[I + 1].text == "." && Toks[I + 2].kind == LspTok::Kind::Ident) {
+        if (T.TokKind == LspTok::Kind::Ident && I + 2 < N && Toks[I + 1].Text == "." && Toks[I + 2].TokKind == LspTok::Kind::Ident) {
             // Resolve var's type
             std::string VarType;
             for (int Si = static_cast<int>(Idx.symbols.size()) - 1; Si >= 0; --Si) {
                 const auto& S = Idx.symbols[Si];
                 if ((S.kind == SymbolKind::Variable || S.kind == SymbolKind::Parameter) &&
-                    S.name == t.text &&
-                    t.range.start.line >= S.scopeStartLine && t.range.start.line <= S.scopeEndLine) {
-                    Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=t.range});
+                    S.name == T.Text &&
+                    T.Range.start.line >= S.scopeStartLine && T.Range.start.line <= S.scopeEndLine) {
+                    Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=T.Range});
                     VarType = S.typeStr;
                     break;
                 }
             }
             if (!VarType.empty()) {
                 for (const auto& S : Idx.symbols) {
-                    if (S.kind == SymbolKind::Field && S.parentName == VarType && S.name == Toks[I + 2].text) {
-                        Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=Toks[I + 2].range});
+                    if (S.kind == SymbolKind::Field && S.parentName == VarType && S.name == Toks[I + 2].Text) {
+                        Idx.refs.push_back(SymbolRef{.symbolId=S.id, .range=Toks[I + 2].Range});
                         break;
                     }
                 }
@@ -504,33 +524,33 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
         }
 
         // Function call: ident ( ... ) -> reference + inlay hints
-        if (t.kind == LspTok::Kind::Ident && I + 1 < N && Toks[I + 1].text == "(") {
-            auto const Fit = FuncIds.find(t.text);
+        if (T.TokKind == LspTok::Kind::Ident && I + 1 < N && Toks[I + 1].Text == "(") {
+            auto const Fit = FuncIds.find(T.Text);
             if (Fit != FuncIds.end()) {
                 const auto& Fn = Idx.symbols[Fit->second];
                 // Skip if this is the declaration itself
-                if (t.range.start.line != Fn.defRange.start.line || t.range.start.character != Fn.defRange.start.character) {
-                    Idx.refs.push_back(SymbolRef{.symbolId=Fn.id, .range=t.range});
+                if (T.Range.start.line != Fn.defRange.start.line || T.Range.start.character != Fn.defRange.start.character) {
+                    Idx.refs.push_back(SymbolRef{.symbolId=Fn.id, .range=T.Range});
 
                     // Collect argument start positions for inlay hints
                     if (!Fn.params.empty()) {
                         size_t J = I + 2;
                         int ParenDepth = 1;
                         size_t ArgIdx = 0;
-                        if (J < N && Toks[J].text != ")" && ArgIdx < Fn.params.size()) {
+                        if (J < N && Toks[J].Text != ")" && ArgIdx < Fn.params.size()) {
                             Idx.inlayHints.push_back(CallArgHint{
-                                .pos=Toks[J].range.start,
+                                .pos=Toks[J].Range.start,
                                 .paramName=Fn.params[ArgIdx].second,
                                 .paramType=Fn.params[ArgIdx].first,
                             });
                             ++ArgIdx;
                         }
                         while (J < N && ParenDepth > 0) {
-                            if (Toks[J].text == "(") { { ++ParenDepth;
-                            } } else if (Toks[J].text == ")") { { --ParenDepth;
-                            } } else if (Toks[J].text == "," && ParenDepth == 1 && J + 1 < N && ArgIdx < Fn.params.size()) {
+                            if (Toks[J].Text == "(") { { ++ParenDepth;
+                            } } else if (Toks[J].Text == ")") { { --ParenDepth;
+                            } } else if (Toks[J].Text == "," && ParenDepth == 1 && J + 1 < N && ArgIdx < Fn.params.size()) {
                                 Idx.inlayHints.push_back(CallArgHint{
-                                    .pos=Toks[J + 1].range.start,
+                                    .pos=Toks[J + 1].Range.start,
                                     .paramName=Fn.params[ArgIdx].second,
                                     .paramType=Fn.params[ArgIdx].first,
                                 });
@@ -545,11 +565,11 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
         }
 
         // Plain identifier reference (variable, struct type, enum type)
-        if (t.kind == LspTok::Kind::Ident && !KKeywords.contains(t.text)) {
+        if (T.TokKind == LspTok::Kind::Ident && !getKeywords().contains(T.Text)) {
             // Check if already recorded as a ref at this exact position
             bool Already = false;
             for (const auto& R : Idx.refs) {
-                if (R.range.start.line == t.range.start.line && R.range.start.character == t.range.start.character) {
+                if (R.range.start.line == T.Range.start.line && R.range.start.character == T.Range.start.character) {
                     Already = true;
                     break;
                 }
@@ -561,19 +581,19 @@ auto DocumentIndex::analyze(const std::string& Uri, const std::string& Text) -> 
             int ResolvedId = -1;
             for (int Si = static_cast<int>(Idx.symbols.size()) - 1; Si >= 0; --Si) {
                 const auto& S = Idx.symbols[Si];
-                if (S.name == t.text && t.range.start.line >= S.scopeStartLine && t.range.start.line <= S.scopeEndLine) {
+                if (S.name == T.Text && T.Range.start.line >= S.scopeStartLine && T.Range.start.line <= S.scopeEndLine) {
                     ResolvedId = S.id;
                     break;
                 }
             }
             if (ResolvedId == -1) {
-                if (auto const It = GlobalVarIds.find(t.text); It != GlobalVarIds.end()) { ResolvedId = It->second;
-                } else if (auto const It = StructIds.find(t.text); It != StructIds.end()) { ResolvedId = It->second;
-                } else if (auto const It = EnumIds.find(t.text); It != EnumIds.end()) { ResolvedId = It->second;
+                if (auto const It = GlobalVarIds.find(T.Text); It != GlobalVarIds.end()) { ResolvedId = It->second;
+                } else if (auto const It = StructIds.find(T.Text); It != StructIds.end()) { ResolvedId = It->second;
+                } else if (auto const It = EnumIds.find(T.Text); It != EnumIds.end()) { ResolvedId = It->second;
 }
             }
             if (ResolvedId != -1) {
-                Idx.refs.push_back(SymbolRef{.symbolId=ResolvedId, .range=t.range});
+                Idx.refs.push_back(SymbolRef{.symbolId=ResolvedId, .range=T.Range});
             }
         }
     }
@@ -642,21 +662,21 @@ auto DocumentIndex::getInlayHints(Range Range) const -> Json {
     return Arr;
 }
 
-auto DocumentIndex::getCompletion(Position pos) const -> Json {
+auto DocumentIndex::getCompletion(Position Pos) const -> Json {
     Json Items = Json::array();
 
     // Check if completing after '.' or '::'
-    auto toks = tokenizeSource(text);
+    auto Toks = tokenizeSource(text);
     std::string PrefixIdent;
     std::string Op;
-    for (size_t i = 0; i < toks.size(); ++i) {
-        if ((toks[i].range.end.line == pos.line && toks[i].range.end.character <= pos.character) && ((toks[i].text == "." || toks[i].text == "::") && i > 0 && toks[i - 1].kind == LspTok::Kind::Ident) && (toks[i].range.end.character == pos.character ||
-                    (i + 1 < toks.size() && posInRange(pos, toks[i + 1].range)))) 
+    for (size_t I = 0; I < Toks.size(); ++I) {
+        if ((Toks[I].Range.end.line == Pos.line && Toks[I].Range.end.character <= Pos.character) && ((Toks[I].Text == "." || Toks[I].Text == "::") && I > 0 && Toks[I - 1].TokKind == LspTok::Kind::Ident) && (Toks[I].Range.end.character == Pos.character ||
+                    (I + 1 < Toks.size() && posInRange(Pos, Toks[I + 1].Range))))
             
                 // Make sure there's no space/other token between op and cursor
                 {
-                    Op = toks[i].text;
-                    PrefixIdent = toks[i - 1].text;
+                    Op = Toks[I].Text;
+                    PrefixIdent = Toks[I - 1].Text;
                 }
             
         
@@ -701,7 +721,7 @@ auto DocumentIndex::getCompletion(Position pos) const -> Json {
     for (const auto& S : symbols) {
         if (S.kind == SymbolKind::Field || S.kind == SymbolKind::EnumMember) { continue;
 }
-        if (pos.line < S.scopeStartLine || pos.line > S.scopeEndLine) { continue;
+        if (Pos.line < S.scopeStartLine || Pos.line > S.scopeEndLine) { continue;
 }
         if (!Seen.insert(S.name).second) { continue;
 }
@@ -717,7 +737,7 @@ auto DocumentIndex::getCompletion(Position pos) const -> Json {
         Items.push_back(std::move(Item));
     }
 
-    for (const auto& Kw : KKeywords) {
+    for (const auto& Kw : getKeywords()) {
         Json Item = Json::object();
         Item["label"] = Kw;
         Item["kind"] = 14; // Keyword

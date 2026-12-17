@@ -111,8 +111,8 @@ namespace nbuIR {
         std::vector<IRFunction> functions;
     };
 
-    Type toIRType(const nbuFrontend::Type& t);
-    std::string irInstToStr(const IRInst& instruct);
+    Type toIRType(const nbuFrontend::Type& FtType);
+    std::string irInstToStr(const IRInst& Instruction);
     std::string irBlockToStr(const IRBlock& block);
     std::string irFunctionToStr(const IRFunction& func);
     std::string irProgramToStr(const IRProgram& prog);

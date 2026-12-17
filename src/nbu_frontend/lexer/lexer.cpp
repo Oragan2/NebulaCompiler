@@ -6,7 +6,9 @@
 #include <vector>
 
 namespace nbuFrontend {
-  static std::unordered_map<char, TokenType> SymboleTable{
+namespace {
+  const std::unordered_map<char, nbuFrontend::TokenType>& getSymboleTable() {
+    static const std::unordered_map<char, nbuFrontend::TokenType> KSymboleTable{
       {'+', TokenType::PLUS},
       {'*', TokenType::STAR},
       {'-', TokenType::MINUS},
@@ -29,9 +31,12 @@ namespace nbuFrontend {
       {']', TokenType::RBRACKET},
       {',', TokenType::COMMA},
       {'.', TokenType::DOT},
-  };
+    };
+    return KSymboleTable;
+  }
 
-  static std::unordered_map<std::string, TokenType> KeywordMap{
+  const std::unordered_map<std::string, nbuFrontend::TokenType>& getKeywordMap() {
+    static const std::unordered_map<std::string, nbuFrontend::TokenType> KKeywordMap{
       {"return", TokenType::RETURN},
       {"<<", TokenType::SHIFTL},
       {">>", TokenType::SHIFTR},
@@ -63,18 +68,21 @@ namespace nbuFrontend {
       {"-=", TokenType::MINUSEQUAL},
       {"*=", TokenType::STAREQUAL},
       {"/=", TokenType::DIVIDEEQUAL},
-  };
+    };
+    return KKeywordMap;
+  }
+} // namespace
 
   auto operator<<(std::ostream &Os, TokenType Token) -> std::ostream & {
-    Os << token_to_str(Token);
+    Os << tokenToStr(Token);
     return Os;
   }
 
   auto operator+(const std::string& Str, TokenType Token) -> std::string {
-    return Str+token_to_str(Token);
+    return Str+std::string(tokenToStr(Token));
   }
 
-  std::string_view token_to_str(TokenType Token) {
+  std::string_view tokenToStr(TokenType Token) {
     switch (Token) {
     case TokenType::INT_SIGNED_32:
       return "valInt32";
@@ -199,56 +207,56 @@ namespace nbuFrontend {
 
   auto lexer(std::istream &File) -> std::vector<Token> {
     std::vector<Token> Tokens;
-    std::string word;
+    std::string Word;
     unsigned int Column = 1;
     unsigned int Line = 1;
 
     State State = State::START;
-    char c = 0;
+    char C = 0;
 
     auto const FlushToken = [&] -> void {
-      if (word.empty()) {
+      if (Word.empty()) {
         return;
 }
       if (State == State::TEXT) {
-        if (!KeywordMap.contains(word)) {
-          Tokens.emplace_back(TokenType::IDENTIFIER,word,Column,Line);
+        if (!getKeywordMap().contains(Word)) {
+          Tokens.emplace_back(TokenType::IDENTIFIER,Word,Column,Line);
         } else {
-          Tokens.emplace_back(KeywordMap[word],word,Column,Line);
+          Tokens.emplace_back(getKeywordMap().at(Word),Word,Column,Line);
 }
       }
       else if (State == State::NUMBER) {
-        if (word.find('.') > word.length()) {
-          Tokens.emplace_back(TokenType::INT_SIGNED_32,word,Column,Line);
+        if (Word.find('.') > Word.length()) {
+          Tokens.emplace_back(TokenType::INT_SIGNED_32,Word,Column,Line);
         } else {
-          Tokens.emplace_back(TokenType::FLOAT_SIGNED_32,word,Column,Line);
+          Tokens.emplace_back(TokenType::FLOAT_SIGNED_32,Word,Column,Line);
 }
       }
-      Column += word.length();
-      word.clear();
+      Column += Word.length();
+      Word.clear();
       State = State::START;
     };
 
     auto const HandleSymbole = [&] -> void {
       char Tmpc = 0;
       if (File.get(Tmpc)) {
-        std::string const tmp = std::string(1,c)+Tmpc;
-        if (KeywordMap.contains(tmp)) {
-          Tokens.emplace_back(KeywordMap[tmp], tmp, Column, Line);
+        std::string const Tmp = std::string(1,C)+Tmpc;
+        if (getKeywordMap().contains(Tmp)) {
+          Tokens.emplace_back(getKeywordMap().at(Tmp), Tmp, Column, Line);
           Column += 2;
           return;
         }
       }
-      Tokens.emplace_back(SymboleTable[c],std::string(1,c),Column,Line);
+      Tokens.emplace_back(getSymboleTable().at(C),std::string(1,C),Column,Line);
       ++Column;
       File.unget();
     };
 
-    while (File.get(c)) {
+    while (File.get(C)) {
       switch (State) {
       case State::START:
-        if (std::isspace(c) != 0) {
-          if (c == '\n') {
+        if (std::isspace(C) != 0) {
+          if (C == '\n') {
             Column = 1;
             Line += 1;
           } else {
@@ -256,26 +264,26 @@ namespace nbuFrontend {
           }
           continue;
         }
-        if (SymboleTable.contains(c)) {
+        if (getSymboleTable().contains(C)) {
           HandleSymbole();
           continue;
         }
-        State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
-        word += c;
+        State = (std::isdigit(C) != 0) ? State::NUMBER : State::TEXT;
+        Word += C;
         break;
       case State::NUMBER:
-        if ((std::isdigit(c) != 0) || c == '.') { {
-          word += c;
+        if ((std::isdigit(C) != 0) || C == '.') { {
+          Word += C;
         } } else {
           FlushToken();
 
-          if (SymboleTable.contains(c)) { {
+          if (getSymboleTable().contains(C)) { {
             HandleSymbole();
-          } } else if (std::isspace(c) == 0) {
+          } } else if (std::isspace(C) == 0) {
             State = State::TEXT;
-            word += c;
+            Word += C;
           }
-          else if (c == '\n') {
+          else if (C == '\n') {
             Column = 1;
             Line += 1;
           }
@@ -285,28 +293,28 @@ namespace nbuFrontend {
         }
         break;
       case State::TEXT:
-        if ((std::isalnum(c) != 0) || c == '_') { {
-          word += c;
-        } } else if (c == ':') {
-          char const NextC = File.get();
-          if (c == NextC) {
+        if ((std::isalnum(C) != 0) || C == '_') { {
+          Word += C;
+        } } else if (C == ':') {
+          char const NextC = static_cast<int8_t>(File.get());
+          if (C == NextC) {
             FlushToken();
             Tokens.emplace_back(TokenType::DOUBLEDOT, "::",Column, Line);
             Column += 2;
-            if (SymboleTable.contains(c)) { {
+            if (getSymboleTable().contains(C)) { {
               HandleSymbole();
-            } } else if (std::isspace(c) == 0) {
-              State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
+            } } else if (std::isspace(C) == 0) {
+              State = (std::isdigit(C) != 0) ? State::NUMBER : State::TEXT;
             }
           }
           else {
             File.unget();
           }
         }
-        else if (word == "asm") {
-          Tokens.emplace_back(TokenType::ASM, word, Column, Line);
+        else if (Word == "asm") {
+          Tokens.emplace_back(TokenType::ASM, Word, Column, Line);
           Column += 3;
-          word.clear();
+          Word.clear();
 
           char NextC = 0;
           while (File.get(NextC) && (std::isspace(NextC) != 0)) { 
@@ -331,13 +339,13 @@ namespace nbuFrontend {
         }
         else {
           FlushToken();
-          if (SymboleTable.contains(c)) { {
+          if (getSymboleTable().contains(C)) { {
             HandleSymbole();
-          } } else if (std::isspace(c) == 0) {
-            State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
-            word += c;
+          } } else if (std::isspace(C) == 0) {
+            State = (std::isdigit(C) != 0) ? State::NUMBER : State::TEXT;
+            Word += C;
           }
-          else if (c == '\n') {
+          else if (C == '\n') {
             Column = 1;
             Line += 1;
           }

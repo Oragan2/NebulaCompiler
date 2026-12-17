@@ -5,6 +5,7 @@
 #ifndef QUASAR_ARGUMENT_PARSER_H
 #define QUASAR_ARGUMENT_PARSER_H
 #include <list>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -38,18 +39,19 @@ namespace ArgumentParser
         bool is_simple_value=false;
         ArgumentValue defaultValue;
         std::list<ArgumentValue> possibleValues;
-        bool operator==(const Argument& a) const;
-        bool operator==(const std::string& s) const;
+        friend bool operator==(const Argument& lhs, const std::string& rhs);
+        bool operator==(const Argument&) const = default;
     };
+    bool operator==(const Argument& lhs, const std::string& rhs);
 
     class ArgumentParser
     {
     public:
-        ArgumentParser(const std::vector<Argument>& arguments);
-        std::unordered_map<std::string, ArgumentValue> parse(int argc, char* argv[]);
+        explicit ArgumentParser(const std::vector<Argument>& Arguments);
+        std::unordered_map<std::string, ArgumentValue> parse(int Argc, std::span<char*> Argv);
+        ArgumentParser() = delete;
     private:
-        ArgumentParser();
-        std::vector<Argument> arguments;
+        std::vector<Argument> Arguments;
     };
 
     class ArgumentParserBuilder

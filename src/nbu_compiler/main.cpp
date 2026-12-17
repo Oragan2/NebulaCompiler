@@ -36,7 +36,7 @@ auto shellQuote(const std::string& Value) -> std::string {
 }
 
 auto run(const std::string& Command) -> int {
-    return std::system(Command.c_str());
+    return std::system(Command.c_str()); // NOLINT(bugprone-command-processor,concurrency-mt-unsafe)
 }
 
 auto uniqueSuffix() -> std::string {
@@ -53,7 +53,7 @@ void writeFile(const std::filesystem::path& Path, const std::string& Contents) {
 }
 
 auto defaultCompiler() -> std::string {
-    if (const char* Cc = std::getenv("CC")) {
+    if (const char* Cc = std::getenv("CC")) { // NOLINT(concurrency-mt-unsafe)
         return Cc;
     }
     return "cc";
@@ -61,7 +61,8 @@ auto defaultCompiler() -> std::string {
 
 } // namespace
 
-static auto argParser() -> ArgumentParser::ArgumentParser {
+namespace {
+auto argParser() -> ArgumentParser::ArgumentParser {
     ArgumentParser::ArgumentParserBuilder Builder;
     Builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
     Builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
@@ -69,11 +70,13 @@ static auto argParser() -> ArgumentParser::ArgumentParser {
     Builder.addSimpleArgument("filename", "The file to compile", ArgumentParser::ArgumentType::STRING);
     return Builder.build();
 }
+} // namespace
 
 auto main(int argc, char** argv) -> int {
     try {
         auto CliParser = argParser();
-        auto Arg = CliParser.parse(argc, argv);
+        const std::span<char*> Args(argv, static_cast<size_t>(argc));
+        auto Arg = CliParser.parse(argc, Args);
         const bool CompileOnly = std::get<bool>(Arg["-c"]);
         const bool AssemblyOnly = std::get<bool>(Arg["-S"]);
         const std::string OutputPath = std::get<std::string>(Arg["-o"]);

@@ -2,14 +2,15 @@
 #include "type.h"
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace nbuIR {
-    auto toIRType(const nbuFrontend::Type& T) -> Type
+    auto toIRType(const nbuFrontend::Type& FtType) -> Type
     {
-        if (T.pointerLevel > 0) {
+        if (FtType.pointerLevel > 0) {
             return Type::U64;
 }
-        switch (T.kind)
+        switch (FtType.kind)
         {
             case nbuFrontend::Type::Kind::INT8:    return Type::I8;
             case nbuFrontend::Type::Kind::INT16:   return Type::I16;
@@ -24,7 +25,7 @@ namespace nbuIR {
             case nbuFrontend::Type::Kind::FLOAT32: return Type::F32;
             case nbuFrontend::Type::Kind::FLOAT64: return Type::F64;
 
-            case nbuFrontend::Type::Kind::VADDR:   return Type::U64;
+            case nbuFrontend::Type::Kind::VADDR:
             case nbuFrontend::Type::Kind::PADDR:   return Type::U64;
 
             case nbuFrontend::Type::Kind::VOID:    return Type::V;
@@ -32,7 +33,7 @@ namespace nbuIR {
             case nbuFrontend::Type::Kind::STRUCT: return Type::U64;
 
             default: 
-                throw std::runtime_error("Unsupported type "+nbuFrontend::type_to_str(T));
+                throw std::runtime_error("Unsupported type "+nbuFrontend::type_to_str(FtType));
         }
     }
 
@@ -67,19 +68,19 @@ namespace nbuIR {
         return Ret;
     }
 
-    auto irInstToStr(const IRInst &instruct) -> std::string {
+    auto irInstToStr(const IRInst &Instruction) -> std::string {
         std::string Ret;
-        Ret += opToStr(instruct.op);
-        Ret += ", "+valToStr(instruct.dst);
-        Ret += ", "+valToStr(instruct.lf);
-        Ret += ", "+valToStr(instruct.rf);
-        for (const auto & arg : instruct.args) {
-            Ret += " "+valToStr(arg);
+        Ret += opToStr(Instruction.op);
+        Ret += ", "+valToStr(Instruction.dst);
+        Ret += ", "+valToStr(Instruction.lf);
+        Ret += ", "+valToStr(Instruction.rf);
+        for (const auto & Argument : Instruction.args) {
+            Ret += " "+valToStr(Argument);
         }
         return Ret;
     }
 
-    std::string_view opToStr(const Op &Op) {
+    auto opToStr(const Op &Op) -> std::string_view {
         switch (Op) {
             case Op::ADD:
                 return "add";
@@ -145,7 +146,7 @@ namespace nbuIR {
                 return "";
             case Val::Type::LOC:
                 Ret += "LOC["+std::to_string(Val.offset)+"]";
-                Ret += ":" + typeToStr(Val.valueType);
+                Ret += std::string(":") + std::string(typeToStr(Val.valueType));
                 Ret += ' ';
                 if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
                     Ret += std::to_string(Val.i);
@@ -155,7 +156,7 @@ namespace nbuIR {
                 return Ret;
             case Val::Type::GLO:
                 Ret += "GLO["+Val.name+"]";
-                Ret += ":" + typeToStr(Val.valueType);
+                Ret += std::string(":") + std::string(typeToStr(Val.valueType));
                 Ret += ' ';
                 if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
                     Ret += std::to_string(Val.i);
@@ -174,7 +175,7 @@ namespace nbuIR {
                 return Ret+")";
             case Val::Type::TEMP:
                 Ret += (Val.isAddr ? "[t" : "t") + std::to_string(Val.id) + (Val.isAddr ? "]" : "");
-                Ret += ":"+typeToStr(Val.valueType);
+                Ret += std::string(":")+std::string(typeToStr(Val.valueType));
                 Ret += ' ';
                 if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
                     Ret += std::to_string(Val.i);
@@ -187,7 +188,7 @@ namespace nbuIR {
             case Val::Type::LABB:
                 return Val.name;
             case Val::Type::ARG:
-                return "ARG["+std::to_string(Val.id)+"]:"+typeToStr(Val.valueType);
+                return "ARG["+std::to_string(Val.id)+std::string("]:")+std::string(typeToStr(Val.valueType));
             default:
                 return "You forgot";
         }

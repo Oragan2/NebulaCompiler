@@ -6,7 +6,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <utility>
 #include <variant>
 #include <vector>
 #include <iostream>
@@ -14,23 +13,30 @@
 #include <cctype>
 #include <string>
 
-template<class... Ts> struct Overloads : Ts... { using Ts::operator()...; };
-template<class... Ts> overloads(Ts...) -> Overloads<Ts...>;
+namespace {
+template<class... Ts> struct Overloads : Ts... { using Ts::operator()...; }; // NOLINT(misc-multiple-inheritance)
+template<class... Ts> Overloads(Ts...) -> Overloads<Ts...>;
+} // namespace
 
 namespace nbuFrontend {
     Parser::Parser(const std::vector<Token>& Tokens) : tokens{Tokens}, cursor{0} {}
     Parser::Parser(const std::vector<Token>& Tokens, DiagnosticEngine& Diagnostics) : tokens{Tokens}, cursor{0}, diagnostics{&Diagnostics} {}
 
-    static std::unordered_set<std::string> ReadWriteNameTable {
-        "read8",
-        "read16",
-        "read32",
-        "read64",
-        "write64",
-        "write32",
-        "write16",
-        "write8",
-    };
+    namespace {
+    auto getReadWriteNameTable() -> const std::unordered_set<std::string>& {
+        static const std::unordered_set<std::string> KReadWriteNameTable {
+            "read8",
+            "read16",
+            "read32",
+            "read64",
+            "write64",
+            "write32",
+            "write16",
+            "write8",
+        };
+        return KReadWriteNameTable;
+    }
+    } // namespace
 
     auto locationOf(const ASTNode& Node) -> SourceLocation {
         return std::visit([](const auto& N) -> auto { return N.loc; }, Node);
@@ -38,29 +44,29 @@ namespace nbuFrontend {
 
     //debug function
     auto operator<<(std::ostream& Os, const ASTNode& Node) -> std::ostream& {
-        std::visit(overloads {
-            [&](const IntAST& n) -> void {Os << "int";},
-            [&](const FloatAST& n) -> void {Os << "float";},
-            [&](const ReturnStmtNode& n) -> void {Os << "return";},
-            [&](const BinaryOpNode& n) -> void {Os << "binaryOp";},
-            [&](const VariableDeclareNode& n) -> void {Os << "varDecl";},
-            [&](const VariableAccessNode& n) -> void {Os << "varAcc";},
-            [&](const ArrayAccessNode& n) -> void {Os << "arrayAcc";},
-            [&](const UnaryOpNode& n) -> void {Os << "unaryOp";},
-            [&](const IfStmtNode& n) -> void {Os << "if";},
-            [&](const BlockStmtNode& n) -> void {Os << "block";},
-            [&](const FuncStmtNode& n) -> void {Os << "funcDec";},
-            [&](const FuncCallStmtNode& n) -> void {Os << "funcCall";},
-            [&](const VariableModNode& n) -> void {Os << "varMod";},
-            [&](const PromotionNode& n) -> void {Os << "Promot";},
-            [&](const readAddrNode& n) -> void {Os << "read";},
-            [&](const writeAddrNode& n) -> void {Os << "write";},
-            [&](const asmNode& n) -> void {Os << "asm";},
-            [&](const EnumDeclNode& n) -> void {Os << "enum";},
-            [&](const EnumAccessNode& n) -> void {Os << "enumAcc";},
-            [&](const StructDeclNode& n) -> void {Os << "struct";},
-            [&](const StructAccessNode& n) -> void {Os << "structAcc";},
-            [&](const LoopNode& n) -> void {Os << "loop";},
+        std::visit(Overloads {
+            [&](const IntAST&) -> void {Os << "int";},
+            [&](const FloatAST&) -> void {Os << "float";},
+            [&](const ReturnStmtNode&) -> void {Os << "return";},
+            [&](const BinaryOpNode&) -> void {Os << "binaryOp";},
+            [&](const VariableDeclareNode&) -> void {Os << "varDecl";},
+            [&](const VariableAccessNode&) -> void {Os << "varAcc";},
+            [&](const ArrayAccessNode&) -> void {Os << "arrayAcc";},
+            [&](const UnaryOpNode&) -> void {Os << "unaryOp";},
+            [&](const IfStmtNode&) -> void {Os << "if";},
+            [&](const BlockStmtNode&) -> void {Os << "block";},
+            [&](const FuncStmtNode&) -> void {Os << "funcDec";},
+            [&](const FuncCallStmtNode&) -> void {Os << "funcCall";},
+            [&](const VariableModNode&) -> void {Os << "varMod";},
+            [&](const PromotionNode&) -> void {Os << "Promot";},
+            [&](const readAddrNode&) -> void {Os << "read";},
+            [&](const writeAddrNode&) -> void {Os << "write";},
+            [&](const asmNode&) -> void {Os << "asm";},
+            [&](const EnumDeclNode&) -> void {Os << "enum";},
+            [&](const EnumAccessNode&) -> void {Os << "enumAcc";},
+            [&](const StructDeclNode&) -> void {Os << "struct";},
+            [&](const StructAccessNode&) -> void {Os << "structAcc";},
+            [&](const LoopNode&) -> void {Os << "loop";},
         },Node);
         return Os;
     }
@@ -68,48 +74,49 @@ namespace nbuFrontend {
     inline auto Parser::peek() -> const Token& { return tokens[cursor]; }
 
     auto Parser::consume(TokenType Expected) -> Token {
-        if (Expected == peek().type) {
+        if (Expected == peek().Type) {
             return tokens[cursor++];
         }
-        print_error(std::string("received ")+peek().type+" Expected "+Expected);
+        print_error(std::string("received ")+peek().Type+" Expected "+Expected);
     }
 
     auto Parser::parse_sentence(bool ConsumeSemicolon) -> ASTNode {
-        if (peek().type == TokenType::RETURN) { 
+        if (peek().Type == TokenType::RETURN) { 
             return parse_return_sentence(ConsumeSemicolon);
 }
-        if (typeTable.contains(peek().val)) {
+        if (TypeTable.contains(peek().Val)) {
             return parse_variable_sentence(ConsumeSemicolon);
 }
-        if (peek().type == TokenType::IF) {
+        if (peek().Type == TokenType::IF) {
             return parse_if_sentence();
 }
-        if (peek().type == TokenType::WHILE) {
+        if (peek().Type == TokenType::WHILE) {
             return parse_while_sentence();
 }
-        if (peek().type == TokenType::FOR) {
+        if (peek().Type == TokenType::FOR) {
             return parse_for_sentence();
 }
-        if (peek().type == TokenType::IDENTIFIER) {
+        if (peek().Type == TokenType::IDENTIFIER) {
             return parse_identifier_sentence(ConsumeSemicolon);
 }
-        if (peek().type == TokenType::STAR) {
+        if (peek().Type == TokenType::STAR) {
             return parse_deref_sentence(ConsumeSemicolon);
 }
-        if (peek().type == TokenType::ASM) {
+        if (peek().Type == TokenType::ASM) {
             return parse_asm();
 }
-        print_error("Unknow keyword : "+peek().val);
+        print_error("Unknow keyword : "+peek().Val);
     }
 
-    static auto toLowerAscii(std::string S) -> std::string {
+    namespace {
+    auto toLowerAscii(std::string S) -> std::string {
         for (char& C : S) {
             C = static_cast<char>(std::tolower(static_cast<unsigned char>(C)));
         }
         return S;
     }
 
-    static auto trimAscii(const std::string& S) -> std::string {
+    auto trimAscii(const std::string& S) -> std::string {
         size_t Start = 0;
         while (Start < S.size() && (std::isspace(static_cast<unsigned char>(S[Start])) != 0)) { ++Start;
 }
@@ -119,7 +126,7 @@ namespace nbuFrontend {
         return S.substr(Start, End - Start);
     }
 
-    static auto isX86RegisterName(const std::string& lower) -> bool {
+    auto isX86RegisterName(const std::string& Lower) -> bool {
         static const std::unordered_set<std::string> KRegs = {
             "rax","eax","ax","al","ah",
             "rbx","ebx","bx","bl","bh",
@@ -140,10 +147,10 @@ namespace nbuFrontend {
             "cs","ds","es","fs","gs","ss",
             "gdtr","idtr","ldtr","tr","rflags","eflags","flags",
         };
-        return KRegs.contains(lower);
+        return KRegs.contains(Lower);
     }
 
-    static auto parseAsmOperand(const std::string& Raw) -> AsmOperand {
+    auto parseAsmOperand(const std::string& Raw) -> AsmOperand {
         std::string Tok = trimAscii(Raw);
         AsmOperand Op;
         Op.text = Tok;
@@ -172,7 +179,7 @@ namespace nbuFrontend {
         return Op;
     }
 
-    static auto parseAsmInstructions(const std::string& RawAsm) -> std::vector<AsmInstruction> {
+    auto parseAsmInstructions(const std::string& RawAsm) -> std::vector<AsmInstruction> {
         std::vector<AsmInstruction> Insts;
         std::istringstream Iss(RawAsm);
         std::string Line;
@@ -214,26 +221,27 @@ namespace nbuFrontend {
         }
         return Insts;
     }
+    } // namespace
 
     auto Parser::parse_asm() -> ASTNode {
         asmNode Ret;
         Ret.loc = tokenLocation(peek());
         consume(TokenType::ASM);
         consume(TokenType::LBRAK);
-        Ret.rawAsm = peek().val;
+        Ret.rawAsm = peek().Val;
         consume(TokenType::ASM_INSTRUCTIONS);
         consume(TokenType::RBRAK);
         consume(TokenType::LPARAM);
-        while (peek().type != TokenType::RPARAM && peek().type != TokenType::EOFTOKEN) {
-            if (peek().type == TokenType::IDENTIFIER) {
-                Ret.clobbers.push_back(toLowerAscii(consume(TokenType::IDENTIFIER).val));
-                if (peek().type == TokenType::COMMA) {
+        while (peek().Type != TokenType::RPARAM && peek().Type != TokenType::EOFTOKEN) {
+            if (peek().Type == TokenType::IDENTIFIER) {
+                Ret.clobbers.push_back(toLowerAscii(consume(TokenType::IDENTIFIER).Val));
+                if (peek().Type == TokenType::COMMA) {
                     consume(TokenType::COMMA);
                 } else {
                     break;
                 }
             } else {
-                print_error("Expected register name in asm clobber list, got: " + peek().val);
+                print_error("Expected register name in asm clobber list, got: " + peek().Val);
             }
         }
         consume(TokenType::RPARAM);
@@ -244,10 +252,10 @@ namespace nbuFrontend {
     auto Parser::parse_function_call(const std::string& Name, const SourceLocation& Loc) -> ASTNode {
         FuncCallStmtNode Ret;
         Ret.loc = Loc;
-        while (peek().type != TokenType::RPARAM) {
+        while (peek().Type != TokenType::RPARAM) {
             ASTNode const Expr = parse_expression(Precedence::LOWEST);
-            Ret.callParameters.push_back(arena.allocate<ASTNode>(Expr));
-            if (peek().type != TokenType::RPARAM) {
+            Ret.callParameters.push_back(Arena.allocate<ASTNode>(Expr));
+            if (peek().Type != TokenType::RPARAM) {
                 consume(TokenType::COMMA);
 }
         }
@@ -258,15 +266,15 @@ namespace nbuFrontend {
 
     auto Parser::parse_identifier_sentence(bool ConsumeSemicolon) -> ASTNode {
         Token Info = peek();
-        if (ReadWriteNameTable.contains(Info.val)) {
+        if (getReadWriteNameTable().contains(Info.Val)) {
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
             ASTNode const Addr = parse_expression(Precedence::LOWEST);
-            if (Info.val.find("read") != std::string::npos) {
+            if (Info.Val.find("read") != std::string::npos) {
                 readAddrNode Ret;
                 Ret.loc = tokenLocation(Info);
-                Ret.quantity = std::stoi(Info.val.data()+4)/8;
-                Ret.addr = arena.allocate<ASTNode>(Addr);
+                Ret.quantity = static_cast<int8_t>(std::stoi(Info.Val.data()+4)/8);
+                Ret.addr = Arena.allocate<ASTNode>(Addr);
                 consume(TokenType::RPARAM);
                 if (ConsumeSemicolon) {
                     consume(TokenType::SEMICOLON);
@@ -276,10 +284,10 @@ namespace nbuFrontend {
             
                 writeAddrNode Ret;
                 Ret.loc = tokenLocation(Info);
-                Ret.quantity = std::stoi(Info.val.data()+5)/8;
-                Ret.addr = arena.allocate<ASTNode>(Addr);
+                Ret.quantity = static_cast<int8_t>(std::stoi(Info.Val.data()+5)/8);
+                Ret.addr = Arena.allocate<ASTNode>(Addr);
                 consume(TokenType::COMMA);
-                Ret.value = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+                Ret.value = Arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
                 consume(TokenType::RPARAM);
                 if (ConsumeSemicolon) {
                     consume(TokenType::SEMICOLON);
@@ -287,38 +295,38 @@ namespace nbuFrontend {
                 return Ret;
             
         }
-        if (TokenType::LPARAM == tokens[cursor+1].type) {
+        if (TokenType::LPARAM == tokens[cursor+1].Type) {
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
-            ASTNode Ret = parse_function_call(Info.val, tokenLocation(Info));
+            ASTNode Ret = parse_function_call(Info.Val, tokenLocation(Info));
             if (ConsumeSemicolon) {
                 consume(TokenType::SEMICOLON);
 }
             return Ret;
         }
-        if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT ||
-            tokens[cursor+1].type == TokenType::LBRACKET || tokens[cursor+1].type == TokenType::PLUSEQUAL ||
-            tokens[cursor+1].type == TokenType::MINUSEQUAL || tokens[cursor+1].type == TokenType::STAREQUAL ||
-            tokens[cursor+1].type == TokenType::DIVIDEEQUAL) {
+        if (tokens[cursor+1].Type == TokenType::EQUAL || tokens[cursor+1].Type == TokenType::DOT ||
+            tokens[cursor+1].Type == TokenType::LBRACKET || tokens[cursor+1].Type == TokenType::PLUSEQUAL ||
+            tokens[cursor+1].Type == TokenType::MINUSEQUAL || tokens[cursor+1].Type == TokenType::STAREQUAL ||
+            tokens[cursor+1].Type == TokenType::DIVIDEEQUAL) {
             VariableModNode Ret;
             Ret.loc = tokenLocation(Info);
-            Ret.variable = arena.allocate<ASTNode>(parse_primary());
-            TokenType Op;
-            if (peek().type == TokenType::PLUSEQUAL || peek().type == TokenType::MINUSEQUAL || peek().type == TokenType::STAREQUAL || peek().type == TokenType::DIVIDEEQUAL) {
-                Op = peek().type;
+            Ret.variable = Arena.allocate<ASTNode>(parse_primary());
+            TokenType Op{};
+            if (peek().Type == TokenType::PLUSEQUAL || peek().Type == TokenType::MINUSEQUAL || peek().Type == TokenType::STAREQUAL || peek().Type == TokenType::DIVIDEEQUAL) {
+                Op = peek().Type;
             } else {
                 Op = TokenType::EQUAL;
 }
             consume(Op);
             ASTNode const Expr = parse_expression(Precedence::LOWEST);
-            Ret.info = arena.allocate<ASTNode>(Expr);
+            Ret.info = Arena.allocate<ASTNode>(Expr);
             Ret.op = Op;
             if (ConsumeSemicolon) {
                 consume(TokenType::SEMICOLON);
 }
             return Ret;
         }
-        print_error("Unknown identifer: " + Info.val);
+        print_error("Unknown identifer: " + Info.Val);
     }
 
     auto Parser::parse_deref_sentence(bool ConsumeSemicolon) -> ASTNode {
@@ -328,9 +336,9 @@ namespace nbuFrontend {
         }
         VariableModNode Ret;
         Ret.loc = locationOf(Variable);
-        Ret.variable = arena.allocate<ASTNode>(Variable);
+        Ret.variable = Arena.allocate<ASTNode>(Variable);
         consume(TokenType::EQUAL);
-        Ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+        Ret.info = Arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
         if (ConsumeSemicolon) {
             consume(TokenType::SEMICOLON);
 }
@@ -343,18 +351,18 @@ namespace nbuFrontend {
         consume(TokenType::IF);
         consume(TokenType::LPARAM);
         ASTNode const Condition = parse_expression(Precedence::LOWEST);
-        Ret.condition = arena.allocate<ASTNode>(Condition);
+        Ret.condition = Arena.allocate<ASTNode>(Condition);
         consume(TokenType::RPARAM);
 
-        if (peek().type == TokenType::LBRAK) { 
-            Ret.ifNode = arena.allocate<ASTNode>(parse_block());
+        if (peek().Type == TokenType::LBRAK) { 
+            Ret.ifNode = Arena.allocate<ASTNode>(parse_block());
         } else { 
-            Ret.ifNode = arena.allocate<ASTNode>(parse_sentence());
+            Ret.ifNode = Arena.allocate<ASTNode>(parse_sentence());
 }
         
-        if (peek().type == TokenType::ELSE) {
+        if (peek().Type == TokenType::ELSE) {
             consume(TokenType::ELSE);
-            Ret.elseNode = arena.allocate<ASTNode>(parse_sentence());
+            Ret.elseNode = Arena.allocate<ASTNode>(parse_sentence());
         }
         else { {
             Ret.elseNode = nullptr;
@@ -370,10 +378,10 @@ namespace nbuFrontend {
         consume(TokenType::WHILE);
         consume(TokenType::LPARAM);
         ASTNode const Condition = parse_expression(Precedence::LOWEST);
-        Ret.condition = arena.allocate<ASTNode>(Condition);
+        Ret.condition = Arena.allocate<ASTNode>(Condition);
         consume(TokenType::RPARAM);
         ASTNode const Block = parse_block();
-        Ret.body = arena.allocate<ASTNode>(Block);
+        Ret.body = Arena.allocate<ASTNode>(Block);
         Ret.EndLoopLine = nullptr;
         Ret.initField = nullptr;
         return Ret;
@@ -385,23 +393,23 @@ namespace nbuFrontend {
         consume(TokenType::FOR);
         consume(TokenType::LPARAM);
 
-        if (peek().type != TokenType::SEMICOLON) { {
-            Ret.initField = arena.allocate<ASTNode>(parse_sentence());
+        if (peek().Type != TokenType::SEMICOLON) { {
+            Ret.initField = Arena.allocate<ASTNode>(parse_sentence());
         } } else {
             Ret.initField = nullptr;
             consume(TokenType::SEMICOLON);
         }
 
-        if (peek().type != TokenType::SEMICOLON) {
-            Ret.condition = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+        if (peek().Type != TokenType::SEMICOLON) {
+            Ret.condition = Arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
         } else {
             Ret.condition = nullptr;
 }
         consume(TokenType::SEMICOLON);
 
-        if (peek().type != TokenType::RPARAM) {
-            Ret.EndLoopLine = arena.allocate<ASTNode>(parse_sentence(false));
-            if (peek().type == TokenType::SEMICOLON) {
+        if (peek().Type != TokenType::RPARAM) {
+            Ret.EndLoopLine = Arena.allocate<ASTNode>(parse_sentence(false));
+            if (peek().Type == TokenType::SEMICOLON) {
                 consume(TokenType::SEMICOLON);
 }
         }
@@ -412,7 +420,7 @@ namespace nbuFrontend {
 
         consume(TokenType::RPARAM);
         ASTNode const Block = parse_block();
-        Ret.body = arena.allocate<ASTNode>(Block);
+        Ret.body = Arena.allocate<ASTNode>(Block);
         return Ret;
     }
 
@@ -420,20 +428,20 @@ namespace nbuFrontend {
         BlockStmtNode Ret;
         Ret.loc = tokenLocation(peek());
         consume(TokenType::LBRAK);
-        while (peek().type != TokenType::RBRAK) {
-            Ret.codes.push_back(arena.allocate<ASTNode>(parse_sentence()));
+        while (peek().Type != TokenType::RBRAK) {
+            Ret.codes.push_back(Arena.allocate<ASTNode>(parse_sentence()));
         }
         consume(TokenType::RBRAK);
         return Ret;
     }
 
     auto Parser::parse_type() -> Type {
-        if (!typeTable.contains(peek().val)) {
-            print_error("Unknown type : "+peek().val);
+        if (!TypeTable.contains(peek().Val)) {
+            print_error("Unknown type : "+peek().Val);
 }
-        Type Type = typeTable[peek().val];
-        consume(peek().type);
-        while (peek().type == TokenType::STAR) {
+        Type Type = TypeTable[peek().Val];
+        consume(peek().Type);
+        while (peek().Type == TokenType::STAR) {
             consume(TokenType::STAR);
             ++Type.pointerLevel;
         }
@@ -441,15 +449,15 @@ namespace nbuFrontend {
     }
 
     auto Parser::parse_array_length() -> size_t {
-        if (peek().type != TokenType::LBRACKET) {
+        if (peek().Type != TokenType::LBRACKET) {
             return 0;
 }
         consume(TokenType::LBRACKET);
-        if (peek().type != TokenType::INT_SIGNED_32) {
+        if (peek().Type != TokenType::INT_SIGNED_32) {
             print_error("Array length must be a positive integer");
 }
         const Token LengthToken = consume(TokenType::INT_SIGNED_32);
-        const size_t Length = std::stoull(LengthToken.val);
+        const size_t Length = std::stoull(LengthToken.Val);
         consume(TokenType::RBRACKET);
         if (Length == 0) {
             print_error("Array length must be greater than zero");
@@ -461,14 +469,14 @@ namespace nbuFrontend {
         VariableDeclareNode Ret;
         Ret.type = parse_type();
         Ret.length = parse_array_length();
-        Ret.name = peek().val;
+        Ret.name = peek().Val;
         Ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);
         Ret.info = nullptr;
-        if (peek().type == TokenType::EQUAL) {
+        if (peek().Type == TokenType::EQUAL) {
             consume(TokenType::EQUAL);
             ASTNode const Info = parse_expression(Precedence::LOWEST);
-            Ret.info = arena.allocate<ASTNode>(Info);
+            Ret.info = Arena.allocate<ASTNode>(Info);
         }
         else { { 
             Ret.info = nullptr;
@@ -489,21 +497,21 @@ namespace nbuFrontend {
         if (ConsumeSemicolon) {
             consume(TokenType::SEMICOLON);
 }
-        return ReturnStmtNode{.expression=arena.allocate<ASTNode>(Expr), .loc=Loc};
+        return ReturnStmtNode{.expression=Arena.allocate<ASTNode>(Expr), .loc=Loc};
     }
 
     auto Parser::parse_primary() -> ASTNode {
-        if (ReadWriteNameTable.contains(peek().val)) {
+        if (getReadWriteNameTable().contains(peek().Val)) {
             const Token NameToken = peek();
-            std::string Name = NameToken.val;
+            std::string Name = NameToken.Val;
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
             ASTNode const Addr = parse_expression(Precedence::LOWEST);
             if (Name.find("read") != std::string::npos) {
                 readAddrNode Ret;
                 Ret.loc = tokenLocation(NameToken);
-                Ret.quantity = std::stoi(Name.data()+4)/8;
-                Ret.addr = arena.allocate<ASTNode>(Addr);
+                Ret.quantity = static_cast<int8_t>(std::stoi(Name.data()+4)/8);
+                Ret.addr = Arena.allocate<ASTNode>(Addr);
                 consume(TokenType::RPARAM);
                 return Ret;
             }
@@ -512,59 +520,60 @@ namespace nbuFrontend {
 }
 }
         }
-        else if (TokenType::IDENTIFIER == peek().type) {
+        if (TokenType::IDENTIFIER == peek().Type) {
             const Token NameToken = peek();
-            const std::string& Name = NameToken.val;
+            const std::string& Name = NameToken.Val;
             ASTNode Ret;
             consume(TokenType::IDENTIFIER);
-            if (TokenType::LPARAM == peek().type) {
+            if (TokenType::LPARAM == peek().Type) {
                 consume(TokenType::LPARAM);
                 Ret = parse_function_call(Name, tokenLocation(NameToken));
             }
-            else if (TokenType::DOUBLEDOT == peek().type) {
+            else if (TokenType::DOUBLEDOT == peek().Type) {
                 consume(TokenType::DOUBLEDOT);
                 const Token MemberToken = peek();
-                std::string const MemName = MemberToken.val;
+                std::string const MemName = MemberToken.Val;
                 consume(TokenType::IDENTIFIER);
                 Ret = EnumAccessNode{.enumName = Name, .enumMember = MemName, .loc = tokenLocation(MemberToken)};
             }
             else {
                 Ret = VariableAccessNode{.name = Name, .loc = tokenLocation(NameToken)};
-                if (peek().type == TokenType::LBRACKET) {
+                if (peek().Type == TokenType::LBRACKET) {
                     consume(TokenType::LBRACKET);
                     ASTNode const Index = parse_expression(Precedence::LOWEST);
                     consume(TokenType::RBRACKET);
                     Ret = ArrayAccessNode{
                         .name = Name,
                         .precision = Type{.kind=Type::Kind::INT32},
-                        .index = arena.allocate<ASTNode>(Index),
+                        .index = Arena.allocate<ASTNode>(Index),
                         .loc = tokenLocation(NameToken),
                     };
                 }
             }
-            while (TokenType::DOT == peek().type) {
+            while (TokenType::DOT == peek().Type) {
                 consume(TokenType::DOT);
                 const Token FieldToken = peek();
-                std::string const FieldName = FieldToken.val;
+                std::string const FieldName = FieldToken.Val;
                 consume(TokenType::IDENTIFIER);
-                Ret = StructAccessNode{.baseType = Type{.kind=Type::Kind::INT32}, .finalType = Type{.kind=Type::Kind::INT32}, .firstPart = arena.allocate<ASTNode>(Ret), .fieldName = FieldName, .loc = tokenLocation(FieldToken)};
+                Ret = StructAccessNode{.baseType = Type{.kind=Type::Kind::INT32}, .finalType = Type{.kind=Type::Kind::INT32}, .firstPart = Arena.allocate<ASTNode>(Ret), .fieldName = FieldName, .loc = tokenLocation(FieldToken)};
             }
             return Ret;
         }
-        else {
-            if (peek().type == TokenType::INT_SIGNED_32) {
+        
+            if (peek().Type == TokenType::INT_SIGNED_32) {
                 const Token Number = consume(TokenType::INT_SIGNED_32);
-                return IntAST{.value = std::stoll(Number.val), .precision = Type{.kind = Type::Kind::INT32}, .loc = tokenLocation(Number)};
+                return IntAST{.value = std::stoll(Number.Val), .precision = Type{.kind = Type::Kind::INT32}, .loc = tokenLocation(Number)};
             }
-            if (peek().type == TokenType::FLOAT_SIGNED_32) {
+            if (peek().Type == TokenType::FLOAT_SIGNED_32) {
                 const Token Number = consume(TokenType::FLOAT_SIGNED_32);
-                return FloatAST{.value = std::stod(Number.val), .precision = Type{.kind = Type::Kind::FLOAT32}, .loc = tokenLocation(Number)};
+                return FloatAST{.value = std::stod(Number.Val), .precision = Type{.kind = Type::Kind::FLOAT32}, .loc = tokenLocation(Number)};
             }
-        }
-        print_error("Unknown type: "+peek().type);
+        
+        print_error("Unknown type: "+peek().Type);
     }
 
-    static auto getTokenPrecedence(TokenType Type) -> Precedence {
+    namespace {
+    auto getTokenPrecedence(TokenType Type) -> Precedence {
         switch(Type) {
             case TokenType::PLUS:
             case TokenType::MINUS:
@@ -603,40 +612,41 @@ namespace nbuFrontend {
                 return Precedence::LOWEST;
         }
     }
+    } // namespace
 
     auto Parser::parse_expression(int Precedence) -> ASTNode {
         Token const Token = peek();
         ASTNode Left;
 
-        if (Token.type == TokenType::STAR) {
-            consume(Token.type);
-            ASTNode Operand = parse_expression(Precedence::PREFIX);
+        if (Token.Type == TokenType::STAR) {
+            consume(Token.Type);
+            const ASTNode Operand = parse_expression(Precedence::PREFIX);
             if (!std::holds_alternative<VariableAccessNode>(Operand)) {
                 print_error("Only variable accesses can be dereferenced");
             }
             VariableAccessNode Access = std::get<VariableAccessNode>(Operand);
             ++Access.derefLevel;
             Left = Access;
-        } else if (Token.type == TokenType::EXCLAMATION ||
-            Token.type == TokenType::NOT ||
-            Token.type == TokenType::MINUS) {
+        } else if (Token.Type == TokenType::EXCLAMATION ||
+            Token.Type == TokenType::NOT ||
+            Token.Type == TokenType::MINUS) {
             
-            consume(Token.type);
+            consume(Token.Type);
 
             ASTNode const Operand = parse_expression(Precedence::PREFIX);
 
-            Left = UnaryOpNode{.op = Token.type, .precision = Type{.kind=Type::Kind::INT32}, .operand = arena.allocate<ASTNode>(Operand), .loc = tokenLocation(Token)};
+            Left = UnaryOpNode{.op = Token.Type, .precision = Type{.kind=Type::Kind::INT32}, .operand = Arena.allocate<ASTNode>(Operand), .loc = tokenLocation(Token)};
         } else {
             Left = parse_primary();
         }
 
-        while (Precedence < getTokenPrecedence(peek().type)) {
-            Token const Op = peek();
-            consume(Op.type);
+        while (Precedence < getTokenPrecedence(peek().Type)) {
+            const struct Token Op = peek();
+            consume(Op.Type);
 
-            ASTNode const Right = parse_expression(getTokenPrecedence(Op.type));
+            ASTNode const Right = parse_expression(getTokenPrecedence(Op.Type));
 
-            Left = BinaryOpNode{.op = Op.type,.precision=Type{.kind=Type::Kind::INT32},.left = arena.allocate<ASTNode>(Left),.right = arena.allocate<ASTNode>(Right),.loc = tokenLocation(Op)};
+            Left = BinaryOpNode{.op = Op.Type,.precision=Type{.kind=Type::Kind::INT32},.left = Arena.allocate<ASTNode>(Left),.right = Arena.allocate<ASTNode>(Right),.loc = tokenLocation(Op)};
         }
         return Left;
     }
@@ -644,23 +654,23 @@ namespace nbuFrontend {
     auto Parser::parse() -> std::vector<ASTNode> {
         std::vector<ASTNode> Astnodes;
         Token Token = peek();
-        while (Token.type != TokenType::EOFTOKEN) {
-            if (Token.type == TokenType::ENUM) {
+        while (Token.Type != TokenType::EOFTOKEN) {
+            if (Token.Type == TokenType::ENUM) {
                 Astnodes.push_back(parse_enum());
             }
-            else if (Token.type == TokenType::STRUCT) {
+            else if (Token.Type == TokenType::STRUCT) {
                 Astnodes.push_back(parse_struct());
             }
-            else if (!typeTable.contains(peek().val)) { // support variable & function declarations
+            else if (!TypeTable.contains(peek().Val)) { // support variable & function declarations
                 print_error("Only variables or functions can be declared at file root level");
             }
             else {
                 Type const Type = parse_type();
                 const size_t Length = parse_array_length();
-                std::string const Name = peek().val;
+                std::string const Name = peek().Val;
                 const SourceLocation Loc = tokenLocation(peek());
                 consume(TokenType::IDENTIFIER);
-                if (peek().type == TokenType::LPARAM) {
+                if (peek().Type == TokenType::LPARAM) {
                     if (Length != 0) {
                         print_error("Functions cannot return arrays");
 }
@@ -677,14 +687,14 @@ namespace nbuFrontend {
     }
 
     auto Parser::parse_variable_sentence(const std::string& Name, const Type& Type, const SourceLocation& Loc, size_t Length) -> ASTNode {
-        if (peek().type != TokenType::EQUAL) {
+        if (peek().Type != TokenType::EQUAL) {
             consume(TokenType::SEMICOLON);
             return VariableDeclareNode{ .name = Name, .type = Type, .length = Length, .info = nullptr, .loc = Loc};
         }
         consume(TokenType::EQUAL);
         ASTNode const Info = parse_expression(Precedence::LOWEST);
         consume(TokenType::SEMICOLON);
-        return VariableDeclareNode{.name = Name, .type = Type, .length = Length, .info = arena.allocate<ASTNode>(Info), .loc = Loc};
+        return VariableDeclareNode{.name = Name, .type = Type, .length = Length, .info = Arena.allocate<ASTNode>(Info), .loc = Loc};
     }
 
     auto Parser::parse_parameter() -> ASTNode {
@@ -692,12 +702,12 @@ namespace nbuFrontend {
         Ret.info = nullptr;
         Ret.type = parse_type();
         Ret.length = parse_array_length();
-        Ret.name = peek().val;
+        Ret.name = peek().Val;
         Ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);
-        if (peek().type == TokenType::EQUAL) {
+        if (peek().Type == TokenType::EQUAL) {
             consume(TokenType::EQUAL);
-            Ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+            Ret.info = Arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
         }
         else { {
             Ret.info = nullptr;
@@ -707,25 +717,25 @@ namespace nbuFrontend {
         return Ret;
     }
 
-    auto Parser::parse_function(const std::string& Name, Type RetValue, const SourceLocation& Loc) -> ASTNode {
+    auto Parser::parse_function(const std::string& Name, const Type& RetValue, const SourceLocation& Loc) -> ASTNode {
         FuncStmtNode Ret;
         Ret.name = Name;
-        Ret.retType = std::move(RetValue);
+        Ret.retType = RetValue;
         Ret.loc = Loc;
         consume(TokenType::LPARAM);
-        while (peek().type != TokenType::RPARAM) {
-            Ret.parameters.push_back(arena.allocate<ASTNode>(parse_parameter()));
-            if (peek().type != TokenType::RPARAM) {
+        while (peek().Type != TokenType::RPARAM) {
+            Ret.parameters.push_back(Arena.allocate<ASTNode>(parse_parameter()));
+            if (peek().Type != TokenType::RPARAM) {
                 consume(TokenType::COMMA);
 }
         }
         consume(TokenType::RPARAM);
-        if (peek().type == TokenType::LBRAK) { 
-            Ret.code = arena.allocate<ASTNode>(parse_block());
-        } else if (peek().type == TokenType::SEMICOLON) {
+        if (peek().Type == TokenType::LBRAK) { 
+            Ret.code = Arena.allocate<ASTNode>(parse_block());
+        } else if (peek().Type == TokenType::SEMICOLON) {
             Ret.code = nullptr;
         } else { 
-            Ret.code = arena.allocate<ASTNode>(parse_sentence());
+            Ret.code = Arena.allocate<ASTNode>(parse_sentence());
 }
         return Ret; 
     }
@@ -733,27 +743,27 @@ namespace nbuFrontend {
     auto Parser::parse_enum() -> ASTNode {
         consume(TokenType::ENUM);
         const Token NameToken = peek();
-        std::string const Name = NameToken.val;
+        std::string const Name = NameToken.Val;
         consume(TokenType::IDENTIFIER);
         consume(TokenType::LBRAK);
         int I = 0;
         EnumDeclNode Ret;
         Ret.name = Name;
         Ret.loc = tokenLocation(NameToken);
-        while (peek().type != TokenType::RBRAK) {
-            std::string const MemName = peek().val;
+        while (peek().Type != TokenType::RBRAK) {
+            std::string const MemName = peek().Val;
             consume(TokenType::IDENTIFIER);
-            if (peek().type == TokenType::EQUAL) {
+            if (peek().Type == TokenType::EQUAL) {
                 consume(TokenType::EQUAL);
-                I = std::stoi(peek().val);
+                I = std::stoi(peek().Val);
                 consume(TokenType::INT_SIGNED_32);  
             } 
             Ret.members.emplace_back(MemName,I++);
-            if (peek().type != TokenType::RBRAK) { 
+            if (peek().Type != TokenType::RBRAK) { 
                 consume(TokenType::COMMA);
 }
         }
-        typeTable.emplace(Name, Type{.kind = Type::Kind::ENUM, .name = Name});
+        TypeTable.emplace(Name, Type{.kind = Type::Kind::ENUM, .name = Name});
         consume(TokenType::RBRAK);
         return Ret;
     }
@@ -761,22 +771,22 @@ namespace nbuFrontend {
     auto Parser::parse_struct() -> ASTNode {
         consume(TokenType::STRUCT);
         const Token NameToken = peek();
-        const std::string& Name = NameToken.val;
+        const std::string& Name = NameToken.Val;
         consume(TokenType::IDENTIFIER);
         consume(TokenType::LBRAK);
         StructDeclNode Ret;
         Ret.structName = Name;
         Ret.loc = tokenLocation(NameToken);
-        while (peek().type != TokenType::RBRAK) {
+        while (peek().Type != TokenType::RBRAK) {
             Type const Type = parse_type();
-	    std::string const FieldName = peek().val;
+	    std::string const FieldName = peek().Val;
 	    Ret.fields.emplace_back(FieldName, Type);
 	    consume(TokenType::IDENTIFIER);
-            if (peek().type != TokenType::RBRAK) {
+            if (peek().Type != TokenType::RBRAK) {
                 consume(TokenType::COMMA);
             }
         }
-        typeTable.emplace(Name, Type{.kind = Type::Kind::STRUCT, .name = Name});
+        TypeTable.emplace(Name, Type{.kind = Type::Kind::STRUCT, .name = Name});
         consume(TokenType::RBRAK);
         return Ret;
     }
@@ -786,7 +796,7 @@ namespace nbuFrontend {
             diagnostics->error(tokenLocation(peek()), Msg);
         } else {
             std::cerr << "Error : " << Msg << '\n';
-            std::cerr << "Line : " << peek().line << " Column : " << peek().column << '\n';
+            std::cerr << "Line : " << peek().Line << " Column : " << peek().Column << '\n';
         }
         throw ParseAbort{};
     }

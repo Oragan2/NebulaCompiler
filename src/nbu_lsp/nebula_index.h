@@ -72,7 +72,7 @@ struct DocumentIndex {
     std::vector<Range> findReferencesAt(Position pos, bool includeDeclaration) const;
     Json getHover(Position pos) const;
     Json getInlayHints(Range range) const;
-    Json getCompletion(Position pos) const;
+    Json getCompletion(Position Pos) const;
     Json getDocumentSymbols() const;
     Json getRename(Position pos, const std::string& newName) const;
     Json getPrepareRename(Position pos) const;

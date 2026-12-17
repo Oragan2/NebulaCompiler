@@ -17,7 +17,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <utility>
 #include <vector>
 
 namespace nbuBackend {
@@ -63,7 +62,7 @@ auto isComparison(nbuIR::Op Op) -> bool {
            Op == nbuIR::Op::GT || Op == nbuIR::Op::GTE;
 }
 
-std::string memSize(int Bytes) {
+std::string_view memSize(int Bytes) {
     switch (Bytes) {
         case 1: return "byte";
         case 2: return "word";
@@ -72,7 +71,7 @@ std::string memSize(int Bytes) {
     }
 }
 
-std::string dataDirective(int Bytes) {
+std::string_view dataDirective(int Bytes) {
     switch (Bytes) {
         case 1: return "db";
         case 2: return "dw";
@@ -81,7 +80,7 @@ std::string dataDirective(int Bytes) {
     }
 }
 
-std::string resDirective(int Bytes) {
+std::string_view resDirective(int Bytes) {
     switch (Bytes) {
         case 1: return "resb";
         case 2: return "resw";
@@ -99,16 +98,16 @@ struct RegForms {
 
 auto regForms() -> const std::map<std::string, RegForms>& {
     static const std::map<std::string, RegForms> Forms{
-        {"rax", {.b="al", .w="ax", .d="eax", .q="rax"}},
-        {"rdx", {.b="dl", .w="dx", .d="edx", .q="rdx"}},
-        {"rcx", {.b="cl", .w="cx", .d="ecx", .q="rcx"}},
-        {"rbx", {.b="bl", .w="bx", .d="ebx", .q="rbx"}},
-        {"r10", {.b="r10b", .w="r10w", .d="r10d", .q="r10"}},
-        {"r11", {.b="r11b", .w="r11w", .d="r11d", .q="r11"}},
-        {"r12", {.b="r12b", .w="r12w", .d="r12d", .q="r12"}},
-        {"r13", {.b="r13b", .w="r13w", .d="r13d", .q="r13"}},
-        {"r14", {.b="r14b", .w="r14w", .d="r14d", .q="r14"}},
-        {"r15", {.b="r15b", .w="r15w", .d="r15d", .q="r15"}},
+        {"rax", RegForms{.B="al", .W="ax", .D="eax", .Q="rax"}},
+        {"rdx", RegForms{.B="dl", .W="dx", .D="edx", .Q="rdx"}},
+        {"rcx", RegForms{.B="cl", .W="cx", .D="ecx", .Q="rcx"}},
+        {"rbx", RegForms{.B="bl", .W="bx", .D="ebx", .Q="rbx"}},
+        {"r10", RegForms{.B="r10b", .W="r10w", .D="r10d", .Q="r10"}},
+        {"r11", RegForms{.B="r11b", .W="r11w", .D="r11d", .Q="r11"}},
+        {"r12", RegForms{.B="r12b", .W="r12w", .D="r12d", .Q="r12"}},
+        {"r13", RegForms{.B="r13b", .W="r13w", .D="r13d", .Q="r13"}},
+        {"r14", RegForms{.B="r14b", .W="r14w", .D="r14d", .Q="r14"}},
+        {"r15", RegForms{.B="r15b", .W="r15w", .D="r15d", .Q="r15"}},
     };
     return Forms;
 }
@@ -183,10 +182,10 @@ public:
         if (FrameSize != 0) {
             Out << "    sub rsp, " << FrameSize << "\n";
         }
-        for (const auto& Reg : calleeSaved) {
+        for (const auto& Reg : CalleeSaved) {
             Out << "    push " << Reg << "\n";
         }
-        const bool Pad = (calleeSaved.size() % 2) != 0;
+        const bool Pad = (CalleeSaved.size() % 2) != 0;
         if (Pad) {
             Out << "    sub rsp, 8\n";
         }
@@ -205,8 +204,8 @@ public:
         if (Pad) {
             Out << "    add rsp, 8\n";
         }
-        for (const auto & it : std::views::reverse(calleeSaved)) {
-            Out << "    pop " << it << "\n";
+        for (const auto & It : std::views::reverse(CalleeSaved)) {
+            Out << "    pop " << It << "\n";
         }
         if (FrameSize != 0) {
             Out << "    add rsp, " << FrameSize << "\n";
@@ -224,7 +223,7 @@ private:
 
     const std::vector<std::string> Pool{
         "rbx", "r12", "r13", "r14", "r15", "r10", "r11",};
-    const std::vector<std::string> calleeSaved{
+    const std::vector<std::string> CalleeSaved{
         "rbx", "r12", "r13", "r14", "r15",};
 
     std::map<size_t, int> LastUse;
@@ -317,7 +316,7 @@ private:
     }
 
     auto localMem(size_t Offset, int Bytes) const -> std::string {
-        return memSize(Bytes) + " [" + localAddr(Offset) + "]";
+        return std::string(memSize(Bytes)) + " [" + localAddr(Offset) + "]";
     }
 
     auto allocReg() -> std::string {
@@ -800,20 +799,20 @@ private:
             }
         }
 
-        std::vector<std::string> live;
+        std::vector<std::string> Live;
         for (const auto& [Id, Reg] : RegOf) {
             if ((Reg == "r10" || Reg == "r11")) {
                 const auto Use = LastUse.find(Id);
                 if (Use != LastUse.end() && std::cmp_greater(Use->second ,Index)) {
-                    live.push_back(Reg);
+                    Live.push_back(Reg);
                 }
             }
         }
 
-        for (const auto& Reg : live) {
+        for (const auto& Reg : Live) {
             Out << "    push " << Reg << "\n";
         }
-        const bool Pad = (live.size() % 2) != 0;
+        const bool Pad = (Live.size() % 2) != 0;
         if (Pad) {
             Out << "    sub rsp, 8\n";
         }
@@ -829,8 +828,8 @@ private:
         if (Pad) {
             Out << "    add rsp, 8\n";
         }
-        for (auto & it : std::views::reverse(live)) {
-            Out << "    pop " << it << "\n";
+        for (const auto & It : std::views::reverse(Live)) {
+            Out << "    pop " << It << "\n";
         }
 
         freeDead();

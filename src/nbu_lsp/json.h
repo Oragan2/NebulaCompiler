@@ -29,8 +29,8 @@ struct Json {
     Json(JsonArray arr) : data(std::move(arr)) {}
     Json(JsonObject obj) : data(std::move(obj)) {}
 
-    static Json array() { return Json(JsonArray{}); }
-    static Json object() { return Json(JsonObject{}); }
+    static Json array() { return {JsonArray{}}; }
+    static Json object() { return {JsonObject{}}; }
 
     bool isNull() const { return std::holds_alternative<std::nullptr_t>(data); }
     bool isBool() const { return std::holds_alternative<bool>(data); }
@@ -42,13 +42,17 @@ struct Json {
 
     bool asBool(bool def = false) const { return isBool() ? std::get<bool>(data) : def; }
     int64_t asInt(int64_t def = 0) const {
-        if (isInt()) return std::get<int64_t>(data);
-        if (isDouble()) return static_cast<int64_t>(std::get<double>(data));
+        if (isInt()) { return std::get<int64_t>(data);
+}
+        if (isDouble()) { return static_cast<int64_t>(std::get<double>(data));
+}
         return def;
     }
     double asDouble(double def = 0.0) const {
-        if (isDouble()) return std::get<double>(data);
-        if (isInt()) return static_cast<double>(std::get<int64_t>(data));
+        if (isDouble()) { return std::get<double>(data);
+}
+        if (isInt()) { return static_cast<double>(std::get<int64_t>(data));
+}
         return def;
     }
     const std::string& asString() const {
@@ -60,7 +64,8 @@ struct Json {
         return isArray() ? std::get<JsonArray>(data) : empty;
     }
     JsonArray& asArrayMut() {
-        if (!isArray()) data = JsonArray{};
+        if (!isArray()) { data = JsonArray{};
+}
         return std::get<JsonArray>(data);
     }
     const JsonObject& asObject() const {
@@ -68,21 +73,24 @@ struct Json {
         return isObject() ? std::get<JsonObject>(data) : empty;
     }
     JsonObject& asObjectMut() {
-        if (!isObject()) data = JsonObject{};
+        if (!isObject()) { data = JsonObject{};
+}
         return std::get<JsonObject>(data);
     }
 
     bool contains(const std::string& key) const {
-        if (!isObject()) return false;
+        if (!isObject()) { return false;
+}
         const auto& obj = std::get<JsonObject>(data);
-        return obj.find(key) != obj.end();
+        return obj.contains(key);
     }
 
     const Json& operator[](const std::string& key) const {
         static const Json nullJson;
-        if (!isObject()) return nullJson;
+        if (!isObject()) { return nullJson;
+}
         const auto& obj = std::get<JsonObject>(data);
-        auto it = obj.find(key);
+        auto const it = obj.find(key);
         return it != obj.end() ? it->second : nullJson;
     }
 

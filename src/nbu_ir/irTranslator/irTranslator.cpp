@@ -14,14 +14,15 @@
 #include <variant>
 #include <vector>
 
+namespace {
 template <class... Ts>
-struct Overloads : Ts...
+struct Overloads : Ts... // NOLINT(misc-multiple-inheritance)
 {
     using Ts::operator()...;
 };
 
-template <class... Ts>
-overloads(Ts...) -> Overloads<Ts...>;
+template <class... Ts> Overloads(Ts...) -> Overloads<Ts...>;
+} // namespace
 
 namespace nbuIR
 {
@@ -39,7 +40,7 @@ namespace nbuIR
         // so initialisers are preserved
         for (const auto& N : nodes)
         {
-            std::visit(overloads{
+            std::visit(Overloads{
                 [&](const nbuFrontend::VariableDeclareNode& Node) -> void {
                     Val Dst = Val(Node.name, Val::Type::GLO, toIRType(Node.type));
                     Dst.size = Node.vInfo.size;
@@ -67,7 +68,7 @@ namespace nbuIR
 
     void IRTranslator::TranslateStmt(const nbuFrontend::ASTNode& N)
     {
-        std::visit(overloads{
+        std::visit(Overloads{
                        [&](const nbuFrontend::FuncStmtNode& Node) -> void { TranslateStmt(Node); },
                        [&](const nbuFrontend::BlockStmtNode& Node) -> void { TranslateStmt(Node); },
                        [&](const nbuFrontend::ReturnStmtNode& Node) -> void { TranslateStmt(Node); },
@@ -114,7 +115,7 @@ namespace nbuIR
         unsigned int FloatArg = 0;
         for (const nbuFrontend::ASTNode* ParameterNode : N.parameters)
         {
-            std::visit(overloads{
+            std::visit(Overloads{
                 [&](const nbuFrontend::VariableDeclareNode& Param) -> void {
                     const Type ParamType = toIRType(Param.type);
                     currentFunc->frameSize = std::max(
@@ -182,8 +183,13 @@ namespace nbuIR
         if (N.body != nullptr) {
             TranslateStmt(*N.body);
 }
-        emitJMP(makeBLable(N.EndLoopLine != nullptr ? UpdateLabel
-                          : (N.condition != nullptr ? ConditionLabel : BodyLabel)));
+        std::string NextLabel = BodyLabel;
+        if (N.EndLoopLine != nullptr) {
+            NextLabel = UpdateLabel;
+        } else if (N.condition != nullptr) {
+            NextLabel = ConditionLabel;
+        }
+        emitJMP(makeBLable(NextLabel));
 
         if (N.EndLoopLine != nullptr) {
             IRBlock& UpdateBlock = currentFunc->blocks.emplace_back();
@@ -298,14 +304,14 @@ namespace nbuIR
 
     auto IRTranslator::TranslateExpr(const nbuFrontend::ASTNode& N) -> Val
     {
-        return std::visit(overloads{
+        return std::visit(Overloads{
                               [&](const nbuFrontend::IntAST& N)
                               -> Val {
-                                  return Val(N.value, toIRType(N.precision));
+                                  return {N.value, toIRType(N.precision)};
                               },
                               [&](const nbuFrontend::FloatAST& N)
                               -> Val {
-                                  return Val(N.value, toIRType(N.precision));
+                                  return {N.value, toIRType(N.precision)};
                               },
                               [&](const nbuFrontend::BinaryOpNode& N)
                               -> Val {
@@ -353,18 +359,18 @@ namespace nbuIR
                                   emitUnary(N.op, Tmp, Lf);
                                   return Tmp;
                               },
-                              [&](const nbuFrontend::FuncCallStmtNode& n)
+                              [&](const nbuFrontend::FuncCallStmtNode& N)
                               -> Val {
                                   std::vector<Val> Params;
-                                  if (!n.callParameters.empty())
+                                  if (!N.callParameters.empty())
                                   {
-                                      for (const auto& Par : n.callParameters) {
+                                      for (const auto& Par : N.callParameters) {
                                           Params.push_back(TranslateExpr(*Par));
 }
                                   }
 
-                                  Val const Func = makeFLable(n.id);
-                                  Val Ret = makeTemp(toIRType(n.retType));
+                                  Val const Func = makeFLable(N.id);
+                                  Val Ret = makeTemp(toIRType(N.retType));
                                   emitCall(Func, Ret, std::move(Params));
                                   return Ret;
                               },
@@ -405,12 +411,15 @@ namespace nbuIR
                                   case 8:
                                       T = nbuFrontend::Type{.kind=nbuFrontend::Type::Kind::UINT64};
                                       break;
+                                      default:
+                                          T = nbuFrontend::Type{.kind=nbuFrontend::Type::Kind::INT32};
+                                          break;
                                   }
                                   Val Tmp = makeTemp(toIRType(T));
                                   emitRead(Tmp, Lf);
                                   return Tmp;
                               },
-                              [&](const nbuFrontend::asmNode& n) -> Val { return makeTemp(Type::U32); },
+                              [&](const nbuFrontend::asmNode&) -> Val { return makeTemp(Type::U32); },
                               // will find implementation later
                               [&](const nbuFrontend::EnumAccessNode& N)
                               -> Val {
@@ -425,13 +434,13 @@ namespace nbuIR
                                   emitRead(Tmp, Addr);
                                   return Tmp;
                               },
-                              [&](const auto& n) -> auto { return makeTemp(Type::I32); },
+                              [&](const auto&) -> auto { return makeTemp(Type::I32); },
                           }, N);
     }
 
     auto IRTranslator::translateAddr(const nbuFrontend::ASTNode& N) -> Val
     {
-        return std::visit(overloads{
+        return std::visit(Overloads{
             [&](const nbuFrontend::VariableAccessNode& Va) -> Val {
                 Val Current;
                 if (Va.info.isGlobal) {
@@ -497,7 +506,7 @@ namespace nbuIR
 
     auto IRTranslator::translateGlobalInit(const nbuFrontend::ASTNode& N) -> Val
     {
-        return std::visit(overloads{
+        return std::visit(Overloads{
             [&](const nbuFrontend::IntAST& Lit) -> Val {
                 return {Lit.value, toIRType(Lit.precision)};
             },
@@ -558,7 +567,7 @@ namespace nbuIR
 
     void IRTranslator::emitBinary(nbuFrontend::TokenType Op, const Val& Dst, const Val& Lf, const Val& Rf)
     {
-        Op InstOp;
+        enum Op InstOp{};
         switch (Op)
         {
         case nbuFrontend::TokenType::PLUS:
@@ -632,7 +641,7 @@ namespace nbuIR
 
     void IRTranslator::emitUnary(nbuFrontend::TokenType Op, const Val& Dst, const Val& Lf)
     {
-        Op InstOp;
+        enum Op InstOp{};
         switch (Op)
         {
         case nbuFrontend::TokenType::NOT:

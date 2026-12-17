@@ -37,8 +37,8 @@ namespace nbuFrontend {
             lines.push_back(Line);
         }
 
-        const char* NoColor = std::getenv("NO_COLOR");
-        const char* Term = std::getenv("TERM");
+        const char* NoColor = std::getenv("NO_COLOR"); // NOLINT(concurrency-mt-unsafe)
+        const char* Term = std::getenv("TERM"); // NOLINT(concurrency-mt-unsafe)
         color = NoColor == nullptr && (Term == nullptr || std::string(Term) != "dumb") &&
                 isatty(STDERR_FILENO) != 0;
     }
