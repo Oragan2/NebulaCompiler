@@ -74,23 +74,21 @@ namespace nbuFrontend {
     ASTNode Parser::parse_sentence(bool consumeSemicolon) {
         if (peek().type == TokenType::RETURN) 
             return parse_return_sentence(consumeSemicolon);
-        else if (typeTable.contains(peek().val)) 
+        if (typeTable.contains(peek().val))
             return parse_variable_sentence(consumeSemicolon);
-        else if (peek().type == TokenType::IF)
+        if (peek().type == TokenType::IF)
             return parse_if_sentence();
-        else if (peek().type == TokenType::WHILE)
+        if (peek().type == TokenType::WHILE)
             return parse_while_sentence();
-        else if (peek().type == TokenType::FOR)
+        if (peek().type == TokenType::FOR)
             return parse_for_sentence();
-        else if (peek().type == TokenType::IDENTIFIER)
+        if (peek().type == TokenType::IDENTIFIER)
             return parse_identifier_sentence(consumeSemicolon);
-        else if (peek().type == TokenType::STAR)
+        if (peek().type == TokenType::STAR)
             return parse_deref_sentence(consumeSemicolon);
-        else if (peek().type == TokenType::ASM)
+        if (peek().type == TokenType::ASM)
             return parse_asm();
-        else {
-            print_error("Unknow keyword : "+peek().val);
-        }
+        print_error("Unknow keyword : "+peek().val);
     }
 
     static std::string toLowerAscii(std::string s) {
@@ -277,19 +275,26 @@ namespace nbuFrontend {
             return ret;
         }
         if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT ||
-            tokens[cursor+1].type == TokenType::LBRACKET) {
+            tokens[cursor+1].type == TokenType::LBRACKET || tokens[cursor+1].type == TokenType::PLUSEQUAL ||
+            tokens[cursor+1].type == TokenType::MINUSEQUAL || tokens[cursor+1].type == TokenType::STAREQUAL ||
+            tokens[cursor+1].type == TokenType::DIVIDEEQUAL) {
             VariableModNode ret;
             ret.loc = tokenLocation(info);
             ret.variable = arena.allocate<ASTNode>(parse_primary());
-            consume(TokenType::EQUAL);
+            TokenType op;
+            if (peek().type == TokenType::PLUSEQUAL || peek().type == TokenType::MINUSEQUAL || peek().type == TokenType::STAREQUAL || peek().type == TokenType::DIVIDEEQUAL)
+                op = peek().type;
+            else
+                op = TokenType::EQUAL;
+            consume(op);
             ASTNode expr = parse_expression(Precedence::LOWEST);
             ret.info = arena.allocate<ASTNode>(expr);
+            ret.op = op;
             if (consumeSemicolon)
                 consume(TokenType::SEMICOLON);
             return ret;
         }
-        else 
-            print_error("Unknown identifer: " + info.val);
+        print_error("Unknown identifer: " + info.val);
     }
 
     ASTNode Parser::parse_deref_sentence(bool consumeSemicolon) {

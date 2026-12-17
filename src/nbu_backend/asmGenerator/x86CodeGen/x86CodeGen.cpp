@@ -568,7 +568,62 @@ private:
     }
 
     void emitBinary(const IRInst& inst) {
-        if (inst.dst.type != nbuIR::Val::Type::TEMP) {
+        const bool isMemDst = (inst.dst.type == nbuIR::Val::Type::LOC ||
+                               inst.dst.type == nbuIR::Val::Type::GLO ||
+                               (inst.dst.type == nbuIR::Val::Type::TEMP && inst.dst.isAddr));
+        if (!isMemDst && inst.dst.type != nbuIR::Val::Type::TEMP) {
+            return;
+        }
+        if (isMemDst) {
+            const int bytes = irSize(inst.dst.valueType);
+            if (inst.lf.type == nbuIR::Val::Type::LOC) {
+                loadMem("rcx", "[" + localAddr(inst.lf.offset) + "]", inst.dst.valueType);
+            } else if (inst.lf.type == nbuIR::Val::Type::GLO) {
+                loadMem("rcx", "[rel " + cfg.mangle(inst.lf.name) + "]", inst.dst.valueType);
+            } else if (inst.lf.type == nbuIR::Val::Type::TEMP && inst.lf.isAddr) {
+                loadMem("rcx", "[" + tempReg(inst.lf.id) + "]", inst.dst.valueType);
+            } else {
+                const std::string lf = operandReg(inst.lf, "rcx");
+                if (lf != "rcx") {
+                    out << "    mov rcx, " << regFor(lf, 8) << "\n";
+                }
+            }
+
+            if (irFloat(inst.dst.valueType)) {
+                const std::string rf = operandReg(inst.rf, "rdx");
+                const std::string mov = bytes == 4 ? "movd" : "movq";
+                const std::string suffix = bytes == 4 ? "ss" : "sd";
+                out << "    " << mov << " xmm0, " << regFor("rcx", bytes) << "\n";
+                out << "    " << mov << " xmm1, " << regFor(rf, bytes) << "\n";
+                std::string mnemonic = "add" + suffix;
+                if (inst.op == nbuIR::Op::SUB) mnemonic = "sub" + suffix;
+                else if (inst.op == nbuIR::Op::MUL) mnemonic = "mul" + suffix;
+                else if (inst.op == nbuIR::Op::DIV) mnemonic = "div" + suffix;
+                out << "    " << mnemonic << " xmm0, xmm1\n";
+                out << "    " << mov << " " << regFor("rcx", bytes) << ", xmm0\n";
+            } else {
+                const std::string rf = operandReg(inst.rf, "rdx");
+                switch (inst.op) {
+                    case nbuIR::Op::ADD: out << "    add rcx, " << regFor(rf, 8) << "\n"; break;
+                    case nbuIR::Op::SUB: out << "    sub rcx, " << regFor(rf, 8) << "\n"; break;
+                    case nbuIR::Op::AND: out << "    and rcx, " << regFor(rf, 8) << "\n"; break;
+                    case nbuIR::Op::OR:  out << "    or rcx, "  << regFor(rf, 8) << "\n"; break;
+                    case nbuIR::Op::XOR: out << "    xor rcx, " << regFor(rf, 8) << "\n"; break;
+                    case nbuIR::Op::MUL: out << "    imul rcx, " << regFor(rf, 8) << "\n"; break;
+                    default:
+                        throw std::runtime_error("x86 codegen: unsupported compound assignment op");
+                }
+            }
+
+            if (inst.dst.type == nbuIR::Val::Type::LOC) {
+                out << "    mov " << localMem(inst.dst.offset, bytes) << ", " << regFor("rcx", bytes) << "\n";
+            } else if (inst.dst.type == nbuIR::Val::Type::GLO) {
+                out << "    mov " << memSize(bytes) << " [rel " << cfg.mangle(inst.dst.name) << "], "
+                    << regFor("rcx", bytes) << "\n";
+            } else {
+                out << "    mov " << memSize(bytes) << " [" << tempReg(inst.dst.id) << "], "
+                    << regFor("rcx", bytes) << "\n";
+            }
             return;
         }
         const std::string dst = tempReg(inst.dst.id);

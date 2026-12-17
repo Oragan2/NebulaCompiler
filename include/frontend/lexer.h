@@ -64,6 +64,10 @@ namespace nbuFrontend {
         EOFTOKEN, //done
         FOR,
         WHILE,
+        PLUSEQUAL,
+        MINUSEQUAL,
+        STAREQUAL,
+        DIVIDEEQUAL,
     };
 
     struct Token {

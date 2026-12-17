@@ -8,6 +8,7 @@
 #include <string>
 #include <cstdint>
 #include <exception>
+#include <optional>
 
 namespace nbuFrontend {
     using ASTNode = std::variant<
@@ -134,6 +135,7 @@ namespace nbuFrontend {
         Type precision;
         SymboleInfo vInfo;
         SourceLocation loc;
+        TokenType op; // for whether it's a =, +=, -=, *=, /= etc
     };
 
     struct PromotionNode {

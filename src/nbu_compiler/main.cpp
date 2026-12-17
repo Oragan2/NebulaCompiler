@@ -143,6 +143,8 @@ int main(int argc, char** argv) {
             semantic.getNodes(), semantic.getEnums(), semantic.getGlobals()};
         nbuIR::IRProgram intermediate = irTranslator.Translate();
 
+        std::cout << irProgramToStr(intermediate) << std::endl;
+
         nbuBackend::x86CodeGen codeGen(intermediate, target);
         const std::string assembly = codeGen.compile();
 

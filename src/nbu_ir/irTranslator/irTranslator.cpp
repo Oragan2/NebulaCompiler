@@ -352,8 +352,11 @@ namespace nbuIR
                                   // Get the address to store into (not a loaded value)
                                   Val var = translateAddr(*n.variable);
                                   Val lf = TranslateExpr(*n.info);
-
-                                  emitAssign(var, lf);
+                                  if (n.op == nbuFrontend::TokenType::EQUAL)
+                                    emitAssign(var, lf);
+                                  else {
+                                      emitBinary(n.op, var, var, lf);
+                                  }
                                   return var;
                               },
                               [&](const nbuFrontend::PromotionNode& n)
@@ -582,6 +585,18 @@ namespace nbuIR
             break;
         case nbuFrontend::TokenType::MTE:
             instOp = Op::GTE;
+            break;
+        case nbuFrontend::TokenType::PLUSEQUAL:
+            instOp = Op::ADD;
+            break;
+        case nbuFrontend::TokenType::MINUSEQUAL:
+            instOp = Op::SUB;
+            break;
+        case nbuFrontend::TokenType::STAREQUAL:
+            instOp = Op::MUL;
+            break;
+        case nbuFrontend::TokenType::DIVIDEEQUAL:
+            instOp = Op::DIV;
             break;
         default:
             instOp = Op::ADD;

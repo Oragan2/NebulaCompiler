@@ -58,6 +58,10 @@ namespace nbuFrontend {
       {"void", TokenType::VOID},
       {"for", TokenType::FOR},
       {"while", TokenType::WHILE},
+      {"+=", TokenType::PLUSEQUAL},
+      {"-=", TokenType::MINUSEQUAL},
+      {"*=", TokenType::STAREQUAL},
+      {"/=", TokenType::DIVIDEEQUAL},
   };
 
   std::ostream &operator<<(std::ostream &os, TokenType token) {
@@ -179,6 +183,14 @@ namespace nbuFrontend {
       return "for";
     case TokenType::WHILE:
       return "while";
+    case TokenType::PLUSEQUAL:
+      return "+=";
+    case TokenType::MINUSEQUAL:
+      return "-=";
+    case TokenType::STAREQUAL:
+      return "*=";
+    case TokenType::DIVIDEEQUAL:
+      return "/=";
     default:
       return "TODO";
     }
