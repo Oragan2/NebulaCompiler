@@ -3,9 +3,10 @@
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace nbuFrontend {
-  std::unordered_map<char, TokenType> SymboleTable{
+  static std::unordered_map<char, TokenType> SymboleTable{
       {'+', TokenType::PLUS},
       {'*', TokenType::STAR},
       {'-', TokenType::MINUS},
@@ -27,10 +28,10 @@ namespace nbuFrontend {
       {'[', TokenType::LBRACKET},
       {']', TokenType::RBRACKET},
       {',', TokenType::COMMA},
-      {'.', TokenType::DOT}
+      {'.', TokenType::DOT},
   };
 
-  std::unordered_map<std::string, TokenType> KeywordMap{
+  static std::unordered_map<std::string, TokenType> KeywordMap{
       {"return", TokenType::RETURN},
       {"<<", TokenType::SHIFTL},
       {">>", TokenType::SHIFTR},
@@ -64,17 +65,17 @@ namespace nbuFrontend {
       {"/=", TokenType::DIVIDEEQUAL},
   };
 
-  std::ostream &operator<<(std::ostream &os, TokenType token) {
-    os << token_to_str(token);
-    return os;
+  auto operator<<(std::ostream &Os, TokenType Token) -> std::ostream & {
+    Os << token_to_str(Token);
+    return Os;
   }
 
-  std::string operator+(const std::string& str, TokenType token) {
-    return str+token_to_str(token);
+  auto operator+(const std::string& Str, TokenType Token) -> std::string {
+    return Str+token_to_str(Token);
   }
 
-  std::string token_to_str(TokenType token) {
-    switch (token) {
+  std::string_view token_to_str(TokenType Token) {
+    switch (Token) {
     case TokenType::INT_SIGNED_32:
       return "valInt32";
     case TokenType::STAR:
@@ -196,158 +197,162 @@ namespace nbuFrontend {
     }
   }
 
-  std::vector<Token> lexer(std::istream &file) {
-    std::vector<Token> tokens;
+  auto lexer(std::istream &File) -> std::vector<Token> {
+    std::vector<Token> Tokens;
     std::string word;
-    unsigned int column = 1;
-    unsigned int line = 1;
+    unsigned int Column = 1;
+    unsigned int Line = 1;
 
-    State state = State::START;
-    char c;
+    State State = State::START;
+    char c = 0;
 
-    auto flush_token = [&]() {
-      if (word.empty())
+    auto const FlushToken = [&] -> void {
+      if (word.empty()) {
         return;
-      if (state == State::TEXT) {
-        if (KeywordMap.find(word) == KeywordMap.end())
-          tokens.emplace_back(TokenType::IDENTIFIER,word,column,line);
-        else
-          tokens.emplace_back(KeywordMap[word],word,column,line);
+}
+      if (State == State::TEXT) {
+        if (!KeywordMap.contains(word)) {
+          Tokens.emplace_back(TokenType::IDENTIFIER,word,Column,Line);
+        } else {
+          Tokens.emplace_back(KeywordMap[word],word,Column,Line);
+}
       }
-      else if (state == State::NUMBER) {
-        if (word.find('.') > word.length())
-          tokens.emplace_back(TokenType::INT_SIGNED_32,word,column,line);
-        else
-          tokens.emplace_back(TokenType::FLOAT_SIGNED_32,word,column,line);
+      else if (State == State::NUMBER) {
+        if (word.find('.') > word.length()) {
+          Tokens.emplace_back(TokenType::INT_SIGNED_32,word,Column,Line);
+        } else {
+          Tokens.emplace_back(TokenType::FLOAT_SIGNED_32,word,Column,Line);
+}
       }
-      column += word.length();
+      Column += word.length();
       word.clear();
-      state = State::START;
+      State = State::START;
     };
 
-    auto handle_symbole = [&]() {
-      char tmpc;
-      if (file.get(tmpc)) {
-        std::string tmp = std::string(1,c)+tmpc;
-        if (KeywordMap.find(tmp) != KeywordMap.end()) {
-          tokens.emplace_back(KeywordMap[tmp], tmp, column, line);
-          column += 2;
+    auto const HandleSymbole = [&] -> void {
+      char Tmpc = 0;
+      if (File.get(Tmpc)) {
+        std::string const tmp = std::string(1,c)+Tmpc;
+        if (KeywordMap.contains(tmp)) {
+          Tokens.emplace_back(KeywordMap[tmp], tmp, Column, Line);
+          Column += 2;
           return;
         }
       }
-      tokens.emplace_back(SymboleTable[c],std::string(1,c),column,line);
-      ++column;
-      file.unget();
+      Tokens.emplace_back(SymboleTable[c],std::string(1,c),Column,Line);
+      ++Column;
+      File.unget();
     };
 
-    while (file.get(c)) {
-      switch (state) {
+    while (File.get(c)) {
+      switch (State) {
       case State::START:
-        if (std::isspace(c)) {
+        if (std::isspace(c) != 0) {
           if (c == '\n') {
-            column = 1;
-            line += 1;
+            Column = 1;
+            Line += 1;
           } else {
-            ++column;
+            ++Column;
           }
           continue;
         }
-        if (SymboleTable.find(c) != SymboleTable.end()) {
-          handle_symbole();
+        if (SymboleTable.contains(c)) {
+          HandleSymbole();
           continue;
         }
-        state = std::isdigit(c) ? State::NUMBER : State::TEXT;
+        State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
         word += c;
         break;
       case State::NUMBER:
-        if (std::isdigit(c) || c == '.')
+        if ((std::isdigit(c) != 0) || c == '.') { {
           word += c;
-        else {
-          flush_token();
+        } } else {
+          FlushToken();
 
-          if (SymboleTable.find(c) != SymboleTable.end())
-            handle_symbole();
-          else if (!std::isspace(c)) {
-            state = State::TEXT;
+          if (SymboleTable.contains(c)) { {
+            HandleSymbole();
+          } } else if (std::isspace(c) == 0) {
+            State = State::TEXT;
             word += c;
           }
           else if (c == '\n') {
-            column = 1;
-            line += 1;
+            Column = 1;
+            Line += 1;
           }
           else {
-            ++column;
+            ++Column;
           }
         }
         break;
       case State::TEXT:
-        if (std::isalnum(c) || c == '_')
+        if ((std::isalnum(c) != 0) || c == '_') { {
           word += c;
-        else if (c == ':') {
-          char next_c = file.get();
-          if (c == next_c) {
-            flush_token();
-            tokens.emplace_back(TokenType::DOUBLEDOT, "::",column, line);
-            column += 2;
-            if (SymboleTable.find(c) != SymboleTable.end())
-              handle_symbole();
-            else if (!std::isspace(c)) {
-              state = std::isdigit(c) ? State::NUMBER : State::TEXT;
+        } } else if (c == ':') {
+          char const NextC = File.get();
+          if (c == NextC) {
+            FlushToken();
+            Tokens.emplace_back(TokenType::DOUBLEDOT, "::",Column, Line);
+            Column += 2;
+            if (SymboleTable.contains(c)) { {
+              HandleSymbole();
+            } } else if (std::isspace(c) == 0) {
+              State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
             }
           }
           else {
-            file.unget();
+            File.unget();
           }
         }
         else if (word == "asm") {
-          tokens.emplace_back(TokenType::ASM, word, column, line);
-          column += 3;
+          Tokens.emplace_back(TokenType::ASM, word, Column, Line);
+          Column += 3;
           word.clear();
 
-          char next_c;
-          while (file.get(next_c) && std::isspace(next_c)) 
-            if (next_c == '\n') {column = 1; line++;} else {column++;}
+          char NextC = 0;
+          while (File.get(NextC) && (std::isspace(NextC) != 0)) { 
+            if (NextC == '\n') {Column = 1; Line++;} else {Column++;}
+}
           
-          if (next_c == '{') {
-            tokens.emplace_back(TokenType::LBRAK, "{", column++, line);
+          if (NextC == '{') {
+            Tokens.emplace_back(TokenType::LBRAK, "{", Column++, Line);
 
-            std::string raw_asm;
-            while (file.get(next_c) && next_c != '}') {
-              raw_asm += next_c;
-              if (next_c == '\n') {column = 1; line++;} else {column++;};
+            std::string RawAsm;
+            while (File.get(NextC) && NextC != '}') {
+              RawAsm += NextC;
+              if (NextC == '\n') {Column = 1; Line++;} else {Column++;};
             }
 
-            tokens.emplace_back(TokenType::ASM_INSTRUCTIONS, raw_asm, column, line);
-            tokens.emplace_back(TokenType::RBRAK, "}", column++, line);
+            Tokens.emplace_back(TokenType::ASM_INSTRUCTIONS, RawAsm, Column, Line);
+            Tokens.emplace_back(TokenType::RBRAK, "}", Column++, Line);
 
-            state = State::START;
+            State = State::START;
             continue;
           }
         }
         else {
-          flush_token();
-          if (SymboleTable.find(c) != SymboleTable.end())
-            handle_symbole();
-          else if (!std::isspace(c)) {
-            state = std::isdigit(c) ? State::NUMBER : State::TEXT;
+          FlushToken();
+          if (SymboleTable.contains(c)) { {
+            HandleSymbole();
+          } } else if (std::isspace(c) == 0) {
+            State = (std::isdigit(c) != 0) ? State::NUMBER : State::TEXT;
             word += c;
           }
           else if (c == '\n') {
-            column = 1;
-            line += 1;
+            Column = 1;
+            Line += 1;
           }
           else {
-            ++column;
+            ++Column;
           }
         }
         break;
       }
     }
 
-    flush_token();
+    FlushToken();
 
-    tokens.emplace_back(TokenType::EOFTOKEN,"\0",column,line);
+    Tokens.emplace_back(TokenType::EOFTOKEN,"\0",Column,Line);
     
-    return tokens;
+    return Tokens;
   }
 }

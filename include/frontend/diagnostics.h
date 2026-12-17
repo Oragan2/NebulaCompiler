@@ -13,7 +13,7 @@ namespace nbuFrontend {
 
     class DiagnosticEngine {
         public:
-        DiagnosticEngine(std::string filename, std::string source);
+        DiagnosticEngine(std::string filename, const std::string& source);
 
         void error(const SourceLocation& location, const std::string& message);
         void warning(const SourceLocation& location, const std::string& message);

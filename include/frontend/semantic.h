@@ -36,13 +36,13 @@ namespace nbuFrontend {
 
         void codeSemanticAnalyses(ASTNode& node);
         Type type_precision(const ASTNode& node);
-        Type resolve_type(Type left, Type right);
+        static Type resolve_type(const Type& left, const Type& right);
         SymboleInfo resolveVariable(const ASTNode& n);
-        Type tryPromote(Type currentType, Type promoteTo);
+        Type tryPromote(const Type& currentType, const Type& promoteTo);
         bool hasReturn(const ASTNode& n);
         void applyExpectedType(ASTNode& node, const Type& expected);
-        bool isIntegerKind(Type::Kind kind) const;
-        bool isFloatKind(Type::Kind kind) const;
+        static bool isIntegerKind(Type::Kind kind) ;
+        static bool isFloatKind(Type::Kind kind) ;
         bool isNumericType(const Type& type) const;
         std::pair<size_t, size_t> sizeAndAlignment(const Type& type) const;
         void print_error(const SourceLocation& location, const std::string& msg);

@@ -59,7 +59,7 @@ namespace ArgumentParser
         void addArgument(const std::string& shortV, const std::string& longV, const std::string& description, ArgumentType argument);
         void addArgument(const std::string& shortV, const std::string& longV, const std::string& description, ArgumentType argument, const std::list<ArgumentValue>& possibleValues);
         void addArgument(const std::string& shortV, const std::string& longV, const std::string& description, ArgumentType argument, const ArgumentValue& defaultValue);
-        void addArgument(std::string shortV, std::string longV, std::string description, ArgumentType argument, ArgumentValue defaultValue, std::list<ArgumentValue> possibleValues);
+        void addArgument(const std::string& shortV, const std::string& longV, const std::string& description, ArgumentType argument, const ArgumentValue& defaultValue, const std::list<ArgumentValue>& possibleValues);
         void addSimpleArgument(const std::string& name, const std::string& description, ArgumentType argument);
         ArgumentParser build();
         private:

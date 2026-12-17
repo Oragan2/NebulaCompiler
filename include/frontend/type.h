@@ -28,9 +28,9 @@ namespace nbuFrontend {
         bool operator==(const Type& other) const;
     };
 
-    std::ostream& operator<<(std::ostream& os, Type token); 
-    std::string operator+(const std::string& str, Type token);
-    std::string type_to_str(Type token);
+    std::ostream& operator<<(std::ostream& os, Type type); 
+    std::string operator+(const std::string& str, Type type);
+    std::string type_to_str(const Type& type);
     std::size_t typeSizeOf(const Type& type);
 
     struct SymboleInfo {

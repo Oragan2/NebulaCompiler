@@ -4,25 +4,27 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace nbuFrontend {
-    ArenaAllocator arena(4*1024*1204);
+    ArenaAllocator arena(static_cast<size_t>(4*1024*1204));
 
     
     std::unordered_map<std::string, Type> typeTable {
-        {"int32", Type{Type::Kind::INT32}},
-        {"uint32", Type{Type::Kind::UINT32}},
-        {"int64", Type{Type::Kind::INT64}},
-        {"uint64", Type{Type::Kind::UINT64}},
-        {"int16", Type{Type::Kind::INT16}},
-        {"uint16", Type{Type::Kind::UINT16}},
-        {"int8", Type{Type::Kind::INT8}},
-        {"uint8", Type{Type::Kind::UINT8}},
-        {"float32", Type{Type::Kind::FLOAT32}},
-        {"float64", Type{Type::Kind::FLOAT64}},
-        {"vaddr", Type{Type::Kind::VADDR}},
-        {"paddr", Type{Type::Kind::PADDR}},
-        {"void", Type{Type::Kind::VOID}}
+        {"int32", Type{.kind=Type::Kind::INT32}},
+        {"uint32", Type{.kind=Type::Kind::UINT32}},
+        {"int64", Type{.kind=Type::Kind::INT64}},
+        {"uint64", Type{.kind=Type::Kind::UINT64}},
+        {"int16", Type{.kind=Type::Kind::INT16}},
+        {"uint16", Type{.kind=Type::Kind::UINT16}},
+        {"int8", Type{.kind=Type::Kind::INT8}},
+        {"uint8", Type{.kind=Type::Kind::UINT8}},
+        {"float32", Type{.kind=Type::Kind::FLOAT32}},
+        {"float64", Type{.kind=Type::Kind::FLOAT64}},
+        {"vaddr", Type{.kind=Type::Kind::VADDR}},
+        {"paddr", Type{.kind=Type::Kind::PADDR}},
+        {"void", Type{.kind=Type::Kind::VOID}},
     };
 
     std::unordered_map<Type::Kind, size_t> typeSize {
@@ -42,90 +44,91 @@ namespace nbuFrontend {
         {Type::Kind::ENUM, -2},
     };
 
-    bool Type::operator!=(const Type& other) const {
-        return !(*this == other);
+    auto Type::operator!=(const Type& Other) const -> bool {
+        return !(*this == Other);
     }
     
-    bool Type::operator==(const Type& other) const {
-        return kind == other.kind && pointerLevel == other.pointerLevel;
+    auto Type::operator==(const Type& Other) const -> bool {
+        return kind == Other.kind && pointerLevel == Other.pointerLevel;
     }
 
-    std::size_t typeSizeOf(const Type& type) {
-        if (type.pointerLevel > 0) {
+    auto typeSizeOf(const Type& Type) -> std::size_t {
+        if (Type.pointerLevel > 0) {
             return 8;
         }
-        return typeSize[type.kind];
+        return typeSize[Type.kind];
     }
 
-    std::string type_to_str(Type type) {
-        std::string base;
-        switch(type.kind) {
+    auto type_to_str(const Type& Type) -> std::string {
+        std::string Base;
+        switch(Type.kind) {
             case Type::Kind::INT32:
-                base = "int32";
+                Base = "int32";
                 break;
             case Type::Kind::UINT32:
-                base = "uint32";
+                Base = "uint32";
                 break;
             case Type::Kind::INT16:
-                base = "int16";
+                Base = "int16";
                 break;
             case Type::Kind::UINT16:
-                base = "uint16";
+                Base = "uint16";
                 break;
             case Type::Kind::INT8:
-                base = "int8";
+                Base = "int8";
                 break;
             case Type::Kind::UINT8:
-                base = "uint8";
+                Base = "uint8";
                 break;
             case Type::Kind::INT64:
-                base = "int64";
+                Base = "int64";
                 break;
             case Type::Kind::UINT64:
-                base = "uint64";
+                Base = "uint64";
                 break;
             case Type::Kind::FLOAT32:
-                base = "float32";
+                Base = "float32";
                 break;
             case Type::Kind::FLOAT64:
-                base = "float64";
+                Base = "float64";
                 break;
             case Type::Kind::VADDR:
-                base = "vaddr";
+                Base = "vaddr";
                 break;
             case Type::Kind::PADDR:
-                base = "paddr";
+                Base = "paddr";
                 break;
             case Type::Kind::ENUM:
-                base = "enum "+type.name;
+                Base = "enum "+Type.name;
                 break;
             case Type::Kind::STRUCT:
-                base = "struct "+type.name;
+                Base = "struct "+Type.name;
                 break;
             case Type::Kind::VOID:
-                base = "void";
+                Base = "void";
                 break;
             default:
-                base = "Unknown Type";
+                Base = "Unknown Type";
                 break;
         }
-        base.append(type.pointerLevel, '*');
-        return base;
+        Base.append(Type.pointerLevel, '*');
+        return Base;
     }
 
-    std::string operator+(const std::string& str, Type type) {
-        return str+type_to_str(type);
+    auto operator+(const std::string& Str, Type Type) -> std::string {
+        return Str+type_to_str(std::move(Type));
     }
 
-    std::ostream& operator<<(std::ostream& os, Type type) {
-        os << type_to_str(type);
-        return os;
+    auto operator<<(std::ostream& Os, Type Type) -> std::ostream& {
+        Os << type_to_str(std::move(Type));
+        return Os;
     }
 
-    ArenaAllocator::ArenaAllocator(size_t size) {
-        if (exist) throw std::runtime_error("Error, can't have more then one arena allocator exist at the same time");
-        page = std::vector<std::byte>(size);
-        this->size = size;
+    ArenaAllocator::ArenaAllocator(size_t Size) {
+        if (exist) { throw std::runtime_error("Error, can't have more then one arena allocator exist at the same time");
+}
+        page = std::vector<std::byte>(Size);
+        this->size = Size;
         exist = true;
     }
 

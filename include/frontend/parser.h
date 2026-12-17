@@ -250,7 +250,7 @@ namespace nbuFrontend {
         ASTNode parse_function_call(const std::string& name, const SourceLocation& loc);
         ASTNode parse_return_sentence(bool consumeSemicolon = true);
         ASTNode parse_variable_sentence(bool consumeSemicolon = true);
-        ASTNode parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc, size_t length = 0);
+        ASTNode parse_variable_sentence(const std::string& name, const Type& type, const SourceLocation& loc, size_t length = 0);
         ASTNode parse_deref_sentence(bool consumeSemicolon = true);
         Type parse_type();
         size_t parse_array_length();

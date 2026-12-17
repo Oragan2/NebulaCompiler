@@ -1,53 +1,56 @@
+#include "lexer.h"
 #include "test_helpers.h"
+#include <cstddef>
 #include <gtest/gtest.h>
+#include <vector>
 
 using nbuFrontend::TokenType;
 
 TEST(LexerTest, KeywordsAndTypes) {
-    auto tokens = nbuTest::lexSource("int32 uint32 int64 uint64 float32 float64 vaddr paddr void return if else enum struct asm");
-    ASSERT_GE(tokens.size(), 16u);
-    EXPECT_EQ(tokens[0].type, TokenType::INT32);
-    EXPECT_EQ(tokens[1].type, TokenType::UINT32);
-    EXPECT_EQ(tokens[2].type, TokenType::INT64);
-    EXPECT_EQ(tokens[3].type, TokenType::UINT64);
-    EXPECT_EQ(tokens[4].type, TokenType::FLOAT32);
-    EXPECT_EQ(tokens[5].type, TokenType::FLOAT64);
-    EXPECT_EQ(tokens[6].type, TokenType::VADDR);
-    EXPECT_EQ(tokens[7].type, TokenType::PADDR);
-    EXPECT_EQ(tokens[8].type, TokenType::VOID);
-    EXPECT_EQ(tokens[9].type, TokenType::RETURN);
-    EXPECT_EQ(tokens[10].type, TokenType::IF);
-    EXPECT_EQ(tokens[11].type, TokenType::ELSE);
-    EXPECT_EQ(tokens[12].type, TokenType::ENUM);
-    EXPECT_EQ(tokens[13].type, TokenType::STRUCT);
-    EXPECT_EQ(tokens[14].type, TokenType::ASM);
-    EXPECT_EQ(tokens.back().type, TokenType::EOFTOKEN);
+    auto Tokens = nbuTest::lexSource("int32 uint32 int64 uint64 float32 float64 vaddr paddr void return if else enum struct asm");
+    ASSERT_GE(Tokens.size(), 16U);
+    EXPECT_EQ(Tokens[0].type, TokenType::INT32);
+    EXPECT_EQ(Tokens[1].type, TokenType::UINT32);
+    EXPECT_EQ(Tokens[2].type, TokenType::INT64);
+    EXPECT_EQ(Tokens[3].type, TokenType::UINT64);
+    EXPECT_EQ(Tokens[4].type, TokenType::FLOAT32);
+    EXPECT_EQ(Tokens[5].type, TokenType::FLOAT64);
+    EXPECT_EQ(Tokens[6].type, TokenType::VADDR);
+    EXPECT_EQ(Tokens[7].type, TokenType::PADDR);
+    EXPECT_EQ(Tokens[8].type, TokenType::VOID);
+    EXPECT_EQ(Tokens[9].type, TokenType::RETURN);
+    EXPECT_EQ(Tokens[10].type, TokenType::IF);
+    EXPECT_EQ(Tokens[11].type, TokenType::ELSE);
+    EXPECT_EQ(Tokens[12].type, TokenType::ENUM);
+    EXPECT_EQ(Tokens[13].type, TokenType::STRUCT);
+    EXPECT_EQ(Tokens[14].type, TokenType::ASM);
+    EXPECT_EQ(Tokens.back().type, TokenType::EOFTOKEN);
 }
 
 TEST(LexerTest, NumbersAndIdentifiers) {
-    auto tokens = nbuTest::lexSource("int32 x = 42; float32 y = 13.5;");
-    ASSERT_EQ(tokens.size(), 11u);
-    EXPECT_EQ(tokens[0].type, TokenType::INT32);
-    EXPECT_EQ(tokens[1].type, TokenType::IDENTIFIER);
-    EXPECT_EQ(tokens[1].val, "x");
-    EXPECT_EQ(tokens[2].type, TokenType::EQUAL);
-    EXPECT_EQ(tokens[3].type, TokenType::INT_SIGNED_32);
-    EXPECT_EQ(tokens[3].val, "42");
-    EXPECT_EQ(tokens[4].type, TokenType::SEMICOLON);
+    auto Tokens = nbuTest::lexSource("int32 x = 42; float32 y = 13.5;");
+    ASSERT_EQ(Tokens.size(), 11U);
+    EXPECT_EQ(Tokens[0].type, TokenType::INT32);
+    EXPECT_EQ(Tokens[1].type, TokenType::IDENTIFIER);
+    EXPECT_EQ(Tokens[1].val, "x");
+    EXPECT_EQ(Tokens[2].type, TokenType::EQUAL);
+    EXPECT_EQ(Tokens[3].type, TokenType::INT_SIGNED_32);
+    EXPECT_EQ(Tokens[3].val, "42");
+    EXPECT_EQ(Tokens[4].type, TokenType::SEMICOLON);
 
-    EXPECT_EQ(tokens[5].type, TokenType::FLOAT32);
-    EXPECT_EQ(tokens[6].type, TokenType::IDENTIFIER);
-    EXPECT_EQ(tokens[6].val, "y");
-    EXPECT_EQ(tokens[7].type, TokenType::EQUAL);
-    EXPECT_EQ(tokens[8].type, TokenType::FLOAT_SIGNED_32);
-    EXPECT_EQ(tokens[8].val, "13.5");
-    EXPECT_EQ(tokens[9].type, TokenType::SEMICOLON);
-    EXPECT_EQ(tokens[10].type, TokenType::EOFTOKEN);
+    EXPECT_EQ(Tokens[5].type, TokenType::FLOAT32);
+    EXPECT_EQ(Tokens[6].type, TokenType::IDENTIFIER);
+    EXPECT_EQ(Tokens[6].val, "y");
+    EXPECT_EQ(Tokens[7].type, TokenType::EQUAL);
+    EXPECT_EQ(Tokens[8].type, TokenType::FLOAT_SIGNED_32);
+    EXPECT_EQ(Tokens[8].val, "13.5");
+    EXPECT_EQ(Tokens[9].type, TokenType::SEMICOLON);
+    EXPECT_EQ(Tokens[10].type, TokenType::EOFTOKEN);
 }
 
 TEST(LexerTest, OperatorsAndPunctuation) {
-    auto tokens = nbuTest::lexSource("+ - * / % == != < > <= >= << >> & | ^ && || ^^ A::B . , ( ) { } [ ]");
-    std::vector<TokenType> expected = {
+    auto Tokens = nbuTest::lexSource("+ - * / % == != < > <= >= << >> & | ^ && || ^^ A::B . , ( ) { } [ ]");
+    std::vector<TokenType> Expected = {
         TokenType::PLUS, TokenType::MINUS, TokenType::STAR, TokenType::SLASH, TokenType::PERCENT,
         TokenType::EQUALEQUAL, TokenType::DIFFERENT, TokenType::LT, TokenType::MT,
         TokenType::LTE, TokenType::MTE, TokenType::SHIFTL, TokenType::SHIFTR,
@@ -57,21 +60,21 @@ TEST(LexerTest, OperatorsAndPunctuation) {
         TokenType::DOT, TokenType::COMMA,
         TokenType::LPARAM, TokenType::RPARAM, TokenType::LBRAK, TokenType::RBRAK,
         TokenType::LBRACKET, TokenType::RBRACKET,
-        TokenType::EOFTOKEN
+        TokenType::EOFTOKEN,
     };
-    ASSERT_EQ(tokens.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_EQ(tokens[i].type, expected[i]) << "Mismatch at token index " << i;
+    ASSERT_EQ(Tokens.size(), Expected.size());
+    for (size_t I = 0; I < Expected.size(); ++I) {
+        EXPECT_EQ(Tokens[I].type, Expected[I]) << "Mismatch at token index " << I;
     }
 }
 
 TEST(LexerTest, AsmBlockCapturesRawInstructions) {
-    auto tokens = nbuTest::lexSource("asm { xor rax, rax }");
-    ASSERT_EQ(tokens.size(), 5u);
-    EXPECT_EQ(tokens[0].type, TokenType::ASM);
-    EXPECT_EQ(tokens[1].type, TokenType::LBRAK);
-    EXPECT_EQ(tokens[2].type, TokenType::ASM_INSTRUCTIONS);
-    EXPECT_NE(tokens[2].val.find("xor rax, rax"), std::string::npos);
-    EXPECT_EQ(tokens[3].type, TokenType::RBRAK);
-    EXPECT_EQ(tokens[4].type, TokenType::EOFTOKEN);
+    auto Tokens = nbuTest::lexSource("asm { xor rax, rax }");
+    ASSERT_EQ(Tokens.size(), 5U);
+    EXPECT_EQ(Tokens[0].type, TokenType::ASM);
+    EXPECT_EQ(Tokens[1].type, TokenType::LBRAK);
+    EXPECT_EQ(Tokens[2].type, TokenType::ASM_INSTRUCTIONS);
+    EXPECT_NE(Tokens[2].val.find("xor rax, rax"), std::string::npos);
+    EXPECT_EQ(Tokens[3].type, TokenType::RBRAK);
+    EXPECT_EQ(Tokens[4].type, TokenType::EOFTOKEN);
 }

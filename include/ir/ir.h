@@ -116,8 +116,8 @@ namespace nbuIR {
     std::string irBlockToStr(const IRBlock& block);
     std::string irFunctionToStr(const IRFunction& func);
     std::string irProgramToStr(const IRProgram& prog);
-    std::string opToStr(const Op& op);
+    std::string_view opToStr(const Op& op);
     std::string valToStr(const Val& val);
-    std::string typeToStr(const Type& type);
+    std::string_view typeToStr(const Type& type);
 }
 #endif

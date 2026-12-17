@@ -2,8 +2,11 @@
 #include "parser.h"
 #include "lexer.h"
 #include "diagnostics.h"
+#include <cstddef>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <iostream>
@@ -11,14 +14,14 @@
 #include <cctype>
 #include <string>
 
-template<class... Ts> struct overloads : Ts... { using Ts::operator()...; };
-template<class... Ts> overloads(Ts...) -> overloads<Ts...>;
+template<class... Ts> struct Overloads : Ts... { using Ts::operator()...; };
+template<class... Ts> overloads(Ts...) -> Overloads<Ts...>;
 
 namespace nbuFrontend {
-    Parser::Parser(const std::vector<Token>& tokens) : tokens{tokens}, cursor{0} {}
-    Parser::Parser(const std::vector<Token>& tokens, DiagnosticEngine& diagnostics) : tokens{tokens}, cursor{0}, diagnostics{&diagnostics} {}
+    Parser::Parser(const std::vector<Token>& Tokens) : tokens{Tokens}, cursor{0} {}
+    Parser::Parser(const std::vector<Token>& Tokens, DiagnosticEngine& Diagnostics) : tokens{Tokens}, cursor{0}, diagnostics{&Diagnostics} {}
 
-    std::unordered_set<std::string> readWriteNameTable {
+    static std::unordered_set<std::string> ReadWriteNameTable {
         "read8",
         "read16",
         "read32",
@@ -26,88 +29,98 @@ namespace nbuFrontend {
         "write64",
         "write32",
         "write16",
-        "write8"
+        "write8",
     };
 
-    SourceLocation locationOf(const ASTNode& node) {
-        return std::visit([](const auto& n) { return n.loc; }, node);
+    auto locationOf(const ASTNode& Node) -> SourceLocation {
+        return std::visit([](const auto& N) -> auto { return N.loc; }, Node);
     }
 
     //debug function
-    std::ostream& operator<<(std::ostream& os, const ASTNode& node) {
+    auto operator<<(std::ostream& Os, const ASTNode& Node) -> std::ostream& {
         std::visit(overloads {
-            [&](const IntAST& n) {os << "int";},
-            [&](const FloatAST& n) {os << "float";},
-            [&](const ReturnStmtNode& n) {os << "return";},
-            [&](const BinaryOpNode& n) {os << "binaryOp";},
-            [&](const VariableDeclareNode& n) {os << "varDecl";},
-            [&](const VariableAccessNode& n) {os << "varAcc";},
-            [&](const ArrayAccessNode& n) {os << "arrayAcc";},
-            [&](const UnaryOpNode& n) {os << "unaryOp";},
-            [&](const IfStmtNode& n) {os << "if";},
-            [&](const BlockStmtNode& n) {os << "block";},
-            [&](const FuncStmtNode& n) {os << "funcDec";},
-            [&](const FuncCallStmtNode& n) {os << "funcCall";},
-            [&](const VariableModNode& n) {os << "varMod";},
-            [&](const PromotionNode& n) {os << "Promot";},
-            [&](const readAddrNode& n) {os << "read";},
-            [&](const writeAddrNode& n) {os << "write";},
-            [&](const asmNode& n) {os << "asm";},
-            [&](const EnumDeclNode& n) {os << "enum";},
-            [&](const EnumAccessNode& n) {os << "enumAcc";},
-            [&](const StructDeclNode& n) {os << "struct";},
-            [&](const StructAccessNode& n) {os << "structAcc";},
-            [&](const LoopNode& n) {os << "loop";},
-        },node);
-        return os;
+            [&](const IntAST& n) -> void {Os << "int";},
+            [&](const FloatAST& n) -> void {Os << "float";},
+            [&](const ReturnStmtNode& n) -> void {Os << "return";},
+            [&](const BinaryOpNode& n) -> void {Os << "binaryOp";},
+            [&](const VariableDeclareNode& n) -> void {Os << "varDecl";},
+            [&](const VariableAccessNode& n) -> void {Os << "varAcc";},
+            [&](const ArrayAccessNode& n) -> void {Os << "arrayAcc";},
+            [&](const UnaryOpNode& n) -> void {Os << "unaryOp";},
+            [&](const IfStmtNode& n) -> void {Os << "if";},
+            [&](const BlockStmtNode& n) -> void {Os << "block";},
+            [&](const FuncStmtNode& n) -> void {Os << "funcDec";},
+            [&](const FuncCallStmtNode& n) -> void {Os << "funcCall";},
+            [&](const VariableModNode& n) -> void {Os << "varMod";},
+            [&](const PromotionNode& n) -> void {Os << "Promot";},
+            [&](const readAddrNode& n) -> void {Os << "read";},
+            [&](const writeAddrNode& n) -> void {Os << "write";},
+            [&](const asmNode& n) -> void {Os << "asm";},
+            [&](const EnumDeclNode& n) -> void {Os << "enum";},
+            [&](const EnumAccessNode& n) -> void {Os << "enumAcc";},
+            [&](const StructDeclNode& n) -> void {Os << "struct";},
+            [&](const StructAccessNode& n) -> void {Os << "structAcc";},
+            [&](const LoopNode& n) -> void {Os << "loop";},
+        },Node);
+        return Os;
     }
 
-    inline const Token& Parser::peek() { return tokens[cursor]; }
+    inline auto Parser::peek() -> const Token& { return tokens[cursor]; }
 
-    Token Parser::consume(TokenType expected) {
-        if (expected == peek().type) {
+    auto Parser::consume(TokenType Expected) -> Token {
+        if (Expected == peek().type) {
             return tokens[cursor++];
         }
-        print_error((std::string)"received "+peek().type+" Expected "+expected);
+        print_error(std::string("received ")+peek().type+" Expected "+Expected);
     }
 
-    ASTNode Parser::parse_sentence(bool consumeSemicolon) {
-        if (peek().type == TokenType::RETURN) 
-            return parse_return_sentence(consumeSemicolon);
-        if (typeTable.contains(peek().val))
-            return parse_variable_sentence(consumeSemicolon);
-        if (peek().type == TokenType::IF)
+    auto Parser::parse_sentence(bool ConsumeSemicolon) -> ASTNode {
+        if (peek().type == TokenType::RETURN) { 
+            return parse_return_sentence(ConsumeSemicolon);
+}
+        if (typeTable.contains(peek().val)) {
+            return parse_variable_sentence(ConsumeSemicolon);
+}
+        if (peek().type == TokenType::IF) {
             return parse_if_sentence();
-        if (peek().type == TokenType::WHILE)
+}
+        if (peek().type == TokenType::WHILE) {
             return parse_while_sentence();
-        if (peek().type == TokenType::FOR)
+}
+        if (peek().type == TokenType::FOR) {
             return parse_for_sentence();
-        if (peek().type == TokenType::IDENTIFIER)
-            return parse_identifier_sentence(consumeSemicolon);
-        if (peek().type == TokenType::STAR)
-            return parse_deref_sentence(consumeSemicolon);
-        if (peek().type == TokenType::ASM)
+}
+        if (peek().type == TokenType::IDENTIFIER) {
+            return parse_identifier_sentence(ConsumeSemicolon);
+}
+        if (peek().type == TokenType::STAR) {
+            return parse_deref_sentence(ConsumeSemicolon);
+}
+        if (peek().type == TokenType::ASM) {
             return parse_asm();
+}
         print_error("Unknow keyword : "+peek().val);
     }
 
-    static std::string toLowerAscii(std::string s) {
-        for (char& c : s) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    static auto toLowerAscii(std::string S) -> std::string {
+        for (char& C : S) {
+            C = static_cast<char>(std::tolower(static_cast<unsigned char>(C)));
         }
-        return s;
+        return S;
     }
 
-    static std::string trimAscii(const std::string& s) {
-        size_t start = 0;
-        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
-        size_t end = s.size();
-        while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
-        return s.substr(start, end - start);
+    static auto trimAscii(const std::string& S) -> std::string {
+        size_t Start = 0;
+        while (Start < S.size() && (std::isspace(static_cast<unsigned char>(S[Start])) != 0)) { ++Start;
+}
+        size_t End = S.size();
+        while (End > Start && (std::isspace(static_cast<unsigned char>(S[End - 1])) != 0)) { --End;
+}
+        return S.substr(Start, End - Start);
     }
 
-    static bool isX86RegisterName(const std::string& lower) {
-        static const std::unordered_set<std::string> kRegs = {
+    static auto isX86RegisterName(const std::string& lower) -> bool {
+        static const std::unordered_set<std::string> KRegs = {
             "rax","eax","ax","al","ah",
             "rbx","ebx","bx","bl","bh",
             "rcx","ecx","cx","cl","ch",
@@ -125,90 +138,95 @@ namespace nbuFrontend {
             "cr0","cr2","cr3","cr4","cr8",
             "dr0","dr1","dr2","dr3","dr6","dr7",
             "cs","ds","es","fs","gs","ss",
-            "gdtr","idtr","ldtr","tr","rflags","eflags","flags"
+            "gdtr","idtr","ldtr","tr","rflags","eflags","flags",
         };
-        return kRegs.count(lower) > 0;
+        return KRegs.contains(lower);
     }
 
-    static AsmOperand parseAsmOperand(const std::string& raw) {
-        std::string tok = trimAscii(raw);
-        AsmOperand op;
-        op.text = tok;
-        if (tok.empty()) return op;
-        if (tok[0] == '%') {
-            op.kind = AsmOperand::Kind::Var;
-            op.varName = tok.substr(1);
-            return op;
+    static auto parseAsmOperand(const std::string& Raw) -> AsmOperand {
+        std::string Tok = trimAscii(Raw);
+        AsmOperand Op;
+        Op.text = Tok;
+        if (Tok.empty()) { return Op;
+}
+        if (Tok[0] == '%') {
+            Op.kind = AsmOperand::Kind::Var;
+            Op.varName = Tok.substr(1);
+            return Op;
         }
-        if (tok.front() == '[' && tok.back() == ']') {
-            op.kind = AsmOperand::Kind::Mem;
-            return op;
+        if (Tok.front() == '[' && Tok.back() == ']') {
+            Op.kind = AsmOperand::Kind::Mem;
+            return Op;
         }
-        if (std::isdigit(static_cast<unsigned char>(tok[0])) || tok[0] == '-' || tok[0] == '+') {
-            op.kind = AsmOperand::Kind::Imm;
-            return op;
+        if ((std::isdigit(static_cast<unsigned char>(Tok[0])) != 0) || Tok[0] == '-' || Tok[0] == '+') {
+            Op.kind = AsmOperand::Kind::Imm;
+            return Op;
         }
-        std::string lower = toLowerAscii(tok);
-        if (isX86RegisterName(lower)) {
-            op.kind = AsmOperand::Kind::Reg;
-            op.text = lower;
-            return op;
+        std::string const Lower = toLowerAscii(Tok);
+        if (isX86RegisterName(Lower)) {
+            Op.kind = AsmOperand::Kind::Reg;
+            Op.text = Lower;
+            return Op;
         }
-        op.kind = AsmOperand::Kind::Label;
-        return op;
+        Op.kind = AsmOperand::Kind::Label;
+        return Op;
     }
 
-    static std::vector<AsmInstruction> parseAsmInstructions(const std::string& rawAsm) {
-        std::vector<AsmInstruction> insts;
-        std::istringstream iss(rawAsm);
-        std::string line;
-        while (std::getline(iss, line)) {
+    static auto parseAsmInstructions(const std::string& RawAsm) -> std::vector<AsmInstruction> {
+        std::vector<AsmInstruction> Insts;
+        std::istringstream Iss(RawAsm);
+        std::string Line;
+        while (std::getline(Iss, Line)) {
             // Strip ';' asm comments
-            auto semi = line.find(';');
-            if (semi != std::string::npos) line = line.substr(0, semi);
-            line = trimAscii(line);
-            if (line.empty()) continue;
+            auto const Semi = Line.find(';');
+            if (Semi != std::string::npos) { Line = Line.substr(0, Semi);
+}
+            Line = trimAscii(Line);
+            if (Line.empty()) { continue;
+}
 
             // Split mnemonic and operands
-            size_t sp = 0;
-            while (sp < line.size() && !std::isspace(static_cast<unsigned char>(line[sp]))) ++sp;
-            AsmInstruction inst;
-            inst.mnemonic = toLowerAscii(line.substr(0, sp));
-            std::string rest = trimAscii(line.substr(sp));
-            if (!rest.empty()) {
-                size_t start = 0;
-                int bracketDepth = 0;
-                for (size_t i = 0; i <= rest.size(); ++i) {
-                    if (i < rest.size()) {
-                        if (rest[i] == '[') ++bracketDepth;
-                        else if (rest[i] == ']' && bracketDepth > 0) --bracketDepth;
+            size_t Sp = 0;
+            while (Sp < Line.size() && (std::isspace(static_cast<unsigned char>(Line[Sp])) == 0)) { ++Sp;
+}
+            AsmInstruction Inst;
+            Inst.mnemonic = toLowerAscii(Line.substr(0, Sp));
+            std::string Rest = trimAscii(Line.substr(Sp));
+            if (!Rest.empty()) {
+                size_t Start = 0;
+                int BracketDepth = 0;
+                for (size_t I = 0; I <= Rest.size(); ++I) {
+                    if (I < Rest.size()) {
+                        if (Rest[I] == '[') { ++BracketDepth;
+                        } else if (Rest[I] == ']' && BracketDepth > 0) { --BracketDepth;
+}
                     }
-                    if (i == rest.size() || (rest[i] == ',' && bracketDepth == 0)) {
-                        std::string part = trimAscii(rest.substr(start, i - start));
-                        if (!part.empty()) {
-                            inst.operands.push_back(parseAsmOperand(part));
+                    if (I == Rest.size() || (Rest[I] == ',' && BracketDepth == 0)) {
+                        std::string const Part = trimAscii(Rest.substr(Start, I - Start));
+                        if (!Part.empty()) {
+                            Inst.operands.push_back(parseAsmOperand(Part));
                         }
-                        start = i + 1;
+                        Start = I + 1;
                     }
                 }
             }
-            insts.push_back(std::move(inst));
+            Insts.push_back(std::move(Inst));
         }
-        return insts;
+        return Insts;
     }
 
-    ASTNode Parser::parse_asm() {
-        asmNode ret;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_asm() -> ASTNode {
+        asmNode Ret;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::ASM);
         consume(TokenType::LBRAK);
-        ret.rawAsm = peek().val;
+        Ret.rawAsm = peek().val;
         consume(TokenType::ASM_INSTRUCTIONS);
         consume(TokenType::RBRAK);
         consume(TokenType::LPARAM);
         while (peek().type != TokenType::RPARAM && peek().type != TokenType::EOFTOKEN) {
             if (peek().type == TokenType::IDENTIFIER) {
-                ret.clobbers.push_back(toLowerAscii(consume(TokenType::IDENTIFIER).val));
+                Ret.clobbers.push_back(toLowerAscii(consume(TokenType::IDENTIFIER).val));
                 if (peek().type == TokenType::COMMA) {
                     consume(TokenType::COMMA);
                 } else {
@@ -219,311 +237,335 @@ namespace nbuFrontend {
             }
         }
         consume(TokenType::RPARAM);
-        ret.instructions = parseAsmInstructions(ret.rawAsm);
-        return ret;
+        Ret.instructions = parseAsmInstructions(Ret.rawAsm);
+        return Ret;
     }
 
-    ASTNode Parser::parse_function_call(const std::string& name, const SourceLocation& loc) {
-        FuncCallStmtNode ret;
-        ret.loc = loc;
+    auto Parser::parse_function_call(const std::string& Name, const SourceLocation& Loc) -> ASTNode {
+        FuncCallStmtNode Ret;
+        Ret.loc = Loc;
         while (peek().type != TokenType::RPARAM) {
-            ASTNode expr = parse_expression(Precedence::LOWEST);
-            ret.callParameters.push_back(arena.allocate<ASTNode>(expr));
-            if (peek().type != TokenType::RPARAM)
+            ASTNode const Expr = parse_expression(Precedence::LOWEST);
+            Ret.callParameters.push_back(arena.allocate<ASTNode>(Expr));
+            if (peek().type != TokenType::RPARAM) {
                 consume(TokenType::COMMA);
+}
         }
-        ret.name = name;
+        Ret.name = Name;
         consume(TokenType::RPARAM);
-        return ret;
+        return Ret;
     }
 
-    ASTNode Parser::parse_identifier_sentence(bool consumeSemicolon) {
-        Token info = peek();
-        if (readWriteNameTable.contains(info.val)) {
+    auto Parser::parse_identifier_sentence(bool ConsumeSemicolon) -> ASTNode {
+        Token Info = peek();
+        if (ReadWriteNameTable.contains(Info.val)) {
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
-            ASTNode addr = parse_expression(Precedence::LOWEST);
-            if (info.val.find("read") != std::string::npos) {
-                readAddrNode ret;
-                ret.loc = tokenLocation(info);
-                ret.quantity = std::stoi(info.val.data()+4)/8;
-                ret.addr = arena.allocate<ASTNode>(addr);
+            ASTNode const Addr = parse_expression(Precedence::LOWEST);
+            if (Info.val.find("read") != std::string::npos) {
+                readAddrNode Ret;
+                Ret.loc = tokenLocation(Info);
+                Ret.quantity = std::stoi(Info.val.data()+4)/8;
+                Ret.addr = arena.allocate<ASTNode>(Addr);
                 consume(TokenType::RPARAM);
-                if (consumeSemicolon)
+                if (ConsumeSemicolon) {
                     consume(TokenType::SEMICOLON);
-                return ret;
+}
+                return Ret;
             }
-            else {
-                writeAddrNode ret;
-                ret.loc = tokenLocation(info);
-                ret.quantity = std::stoi(info.val.data()+5)/8;
-                ret.addr = arena.allocate<ASTNode>(addr);
+            
+                writeAddrNode Ret;
+                Ret.loc = tokenLocation(Info);
+                Ret.quantity = std::stoi(Info.val.data()+5)/8;
+                Ret.addr = arena.allocate<ASTNode>(Addr);
                 consume(TokenType::COMMA);
-                ret.value = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+                Ret.value = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
                 consume(TokenType::RPARAM);
-                if (consumeSemicolon)
+                if (ConsumeSemicolon) {
                     consume(TokenType::SEMICOLON);
-                return ret;
-            }
+}
+                return Ret;
+            
         }
         if (TokenType::LPARAM == tokens[cursor+1].type) {
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
-            ASTNode ret = parse_function_call(info.val, tokenLocation(info));
-            if (consumeSemicolon)
+            ASTNode Ret = parse_function_call(Info.val, tokenLocation(Info));
+            if (ConsumeSemicolon) {
                 consume(TokenType::SEMICOLON);
-            return ret;
+}
+            return Ret;
         }
         if (tokens[cursor+1].type == TokenType::EQUAL || tokens[cursor+1].type == TokenType::DOT ||
             tokens[cursor+1].type == TokenType::LBRACKET || tokens[cursor+1].type == TokenType::PLUSEQUAL ||
             tokens[cursor+1].type == TokenType::MINUSEQUAL || tokens[cursor+1].type == TokenType::STAREQUAL ||
             tokens[cursor+1].type == TokenType::DIVIDEEQUAL) {
-            VariableModNode ret;
-            ret.loc = tokenLocation(info);
-            ret.variable = arena.allocate<ASTNode>(parse_primary());
-            TokenType op;
-            if (peek().type == TokenType::PLUSEQUAL || peek().type == TokenType::MINUSEQUAL || peek().type == TokenType::STAREQUAL || peek().type == TokenType::DIVIDEEQUAL)
-                op = peek().type;
-            else
-                op = TokenType::EQUAL;
-            consume(op);
-            ASTNode expr = parse_expression(Precedence::LOWEST);
-            ret.info = arena.allocate<ASTNode>(expr);
-            ret.op = op;
-            if (consumeSemicolon)
+            VariableModNode Ret;
+            Ret.loc = tokenLocation(Info);
+            Ret.variable = arena.allocate<ASTNode>(parse_primary());
+            TokenType Op;
+            if (peek().type == TokenType::PLUSEQUAL || peek().type == TokenType::MINUSEQUAL || peek().type == TokenType::STAREQUAL || peek().type == TokenType::DIVIDEEQUAL) {
+                Op = peek().type;
+            } else {
+                Op = TokenType::EQUAL;
+}
+            consume(Op);
+            ASTNode const Expr = parse_expression(Precedence::LOWEST);
+            Ret.info = arena.allocate<ASTNode>(Expr);
+            Ret.op = Op;
+            if (ConsumeSemicolon) {
                 consume(TokenType::SEMICOLON);
-            return ret;
+}
+            return Ret;
         }
-        print_error("Unknown identifer: " + info.val);
+        print_error("Unknown identifer: " + Info.val);
     }
 
-    ASTNode Parser::parse_deref_sentence(bool consumeSemicolon) {
-        ASTNode variable = parse_expression(Precedence::PREFIX);
-        if (!std::holds_alternative<VariableAccessNode>(variable)) {
+    auto Parser::parse_deref_sentence(bool ConsumeSemicolon) -> ASTNode {
+        ASTNode const Variable = parse_expression(Precedence::PREFIX);
+        if (!std::holds_alternative<VariableAccessNode>(Variable)) {
             print_error("Only variable accesses can be dereferenced");
         }
-        VariableModNode ret;
-        ret.loc = locationOf(variable);
-        ret.variable = arena.allocate<ASTNode>(variable);
+        VariableModNode Ret;
+        Ret.loc = locationOf(Variable);
+        Ret.variable = arena.allocate<ASTNode>(Variable);
         consume(TokenType::EQUAL);
-        ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
-        if (consumeSemicolon)
+        Ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+        if (ConsumeSemicolon) {
             consume(TokenType::SEMICOLON);
-        return ret;
+}
+        return Ret;
     }
 
-    ASTNode Parser::parse_if_sentence() {
-        IfStmtNode ret;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_if_sentence() -> ASTNode {
+        IfStmtNode Ret;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::IF);
         consume(TokenType::LPARAM);
-        ASTNode condition = parse_expression(Precedence::LOWEST);
-        ret.condition = arena.allocate<ASTNode>(condition);
+        ASTNode const Condition = parse_expression(Precedence::LOWEST);
+        Ret.condition = arena.allocate<ASTNode>(Condition);
         consume(TokenType::RPARAM);
 
-        if (peek().type == TokenType::LBRAK) 
-            ret.ifNode = arena.allocate<ASTNode>(parse_block());
-        else 
-            ret.ifNode = arena.allocate<ASTNode>(parse_sentence());
+        if (peek().type == TokenType::LBRAK) { 
+            Ret.ifNode = arena.allocate<ASTNode>(parse_block());
+        } else { 
+            Ret.ifNode = arena.allocate<ASTNode>(parse_sentence());
+}
         
         if (peek().type == TokenType::ELSE) {
             consume(TokenType::ELSE);
-            ret.elseNode = arena.allocate<ASTNode>(parse_sentence());
+            Ret.elseNode = arena.allocate<ASTNode>(parse_sentence());
         }
-        else
-            ret.elseNode = nullptr;
+        else { {
+            Ret.elseNode = nullptr;
+}
+}
 
-        return ret;
+        return Ret;
     }
 
-    ASTNode Parser::parse_while_sentence() {
-        LoopNode ret;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_while_sentence() -> ASTNode {
+        LoopNode Ret;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::WHILE);
         consume(TokenType::LPARAM);
-        ASTNode condition = parse_expression(Precedence::LOWEST);
-        ret.condition = arena.allocate<ASTNode>(condition);
+        ASTNode const Condition = parse_expression(Precedence::LOWEST);
+        Ret.condition = arena.allocate<ASTNode>(Condition);
         consume(TokenType::RPARAM);
-        ASTNode block = parse_block();
-        ret.body = arena.allocate<ASTNode>(block);
-        ret.EndLoopLine = nullptr;
-        ret.initField = nullptr;
-        return ret;
+        ASTNode const Block = parse_block();
+        Ret.body = arena.allocate<ASTNode>(Block);
+        Ret.EndLoopLine = nullptr;
+        Ret.initField = nullptr;
+        return Ret;
     }
 
-    ASTNode Parser::parse_for_sentence() {
-        LoopNode ret;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_for_sentence() -> ASTNode {
+        LoopNode Ret;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::FOR);
         consume(TokenType::LPARAM);
 
-        if (peek().type != TokenType::SEMICOLON)
-            ret.initField = arena.allocate<ASTNode>(parse_sentence());
-        else {
-            ret.initField = nullptr;
+        if (peek().type != TokenType::SEMICOLON) { {
+            Ret.initField = arena.allocate<ASTNode>(parse_sentence());
+        } } else {
+            Ret.initField = nullptr;
             consume(TokenType::SEMICOLON);
         }
 
-        if (peek().type != TokenType::SEMICOLON)
-            ret.condition = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
-        else
-            ret.condition = nullptr;
+        if (peek().type != TokenType::SEMICOLON) {
+            Ret.condition = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+        } else {
+            Ret.condition = nullptr;
+}
         consume(TokenType::SEMICOLON);
 
         if (peek().type != TokenType::RPARAM) {
-            ret.EndLoopLine = arena.allocate<ASTNode>(parse_sentence(false));
-            if (peek().type == TokenType::SEMICOLON)
+            Ret.EndLoopLine = arena.allocate<ASTNode>(parse_sentence(false));
+            if (peek().type == TokenType::SEMICOLON) {
                 consume(TokenType::SEMICOLON);
+}
         }
-        else
-            ret.EndLoopLine = nullptr;
+        else { {
+            Ret.EndLoopLine = nullptr;
+}
+}
 
         consume(TokenType::RPARAM);
-        ASTNode block = parse_block();
-        ret.body = arena.allocate<ASTNode>(block);
-        return ret;
+        ASTNode const Block = parse_block();
+        Ret.body = arena.allocate<ASTNode>(Block);
+        return Ret;
     }
 
-    ASTNode Parser::parse_block() {
-        BlockStmtNode ret;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_block() -> ASTNode {
+        BlockStmtNode Ret;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::LBRAK);
         while (peek().type != TokenType::RBRAK) {
-            ret.codes.push_back(arena.allocate<ASTNode>(parse_sentence()));
+            Ret.codes.push_back(arena.allocate<ASTNode>(parse_sentence()));
         }
         consume(TokenType::RBRAK);
-        return ret;
+        return Ret;
     }
 
-    Type Parser::parse_type() {
-        if (!typeTable.contains(peek().val))
+    auto Parser::parse_type() -> Type {
+        if (!typeTable.contains(peek().val)) {
             print_error("Unknown type : "+peek().val);
-        Type type = typeTable[peek().val];
+}
+        Type Type = typeTable[peek().val];
         consume(peek().type);
         while (peek().type == TokenType::STAR) {
             consume(TokenType::STAR);
-            ++type.pointerLevel;
+            ++Type.pointerLevel;
         }
-        return type;
+        return Type;
     }
 
-    size_t Parser::parse_array_length() {
-        if (peek().type != TokenType::LBRACKET)
+    auto Parser::parse_array_length() -> size_t {
+        if (peek().type != TokenType::LBRACKET) {
             return 0;
+}
         consume(TokenType::LBRACKET);
-        if (peek().type != TokenType::INT_SIGNED_32)
+        if (peek().type != TokenType::INT_SIGNED_32) {
             print_error("Array length must be a positive integer");
-        const Token lengthToken = consume(TokenType::INT_SIGNED_32);
-        const size_t length = std::stoull(lengthToken.val);
+}
+        const Token LengthToken = consume(TokenType::INT_SIGNED_32);
+        const size_t Length = std::stoull(LengthToken.val);
         consume(TokenType::RBRACKET);
-        if (length == 0)
+        if (Length == 0) {
             print_error("Array length must be greater than zero");
-        return length;
+}
+        return Length;
     }
 
-    ASTNode Parser::parse_variable_sentence(bool consumeSemicolon) {
-        VariableDeclareNode ret;
-        ret.type = parse_type();
-        ret.length = parse_array_length();
-        ret.name = peek().val;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_variable_sentence(bool ConsumeSemicolon) -> ASTNode {
+        VariableDeclareNode Ret;
+        Ret.type = parse_type();
+        Ret.length = parse_array_length();
+        Ret.name = peek().val;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);
-        ret.info = nullptr;
+        Ret.info = nullptr;
         if (peek().type == TokenType::EQUAL) {
             consume(TokenType::EQUAL);
-            ASTNode info = parse_expression(Precedence::LOWEST);
-            ret.info = arena.allocate<ASTNode>(info);
+            ASTNode const Info = parse_expression(Precedence::LOWEST);
+            Ret.info = arena.allocate<ASTNode>(Info);
         }
-        else 
-            ret.info = nullptr;
+        else { { 
+            Ret.info = nullptr;
+}
+}
 
-        if (consumeSemicolon)
+        if (ConsumeSemicolon) {
             consume(TokenType::SEMICOLON);
+}
 
-        return ret;
+        return Ret;
     }
 
-    ASTNode Parser::parse_return_sentence(bool consumeSemicolon) {
-        const SourceLocation loc = tokenLocation(peek());
+    auto Parser::parse_return_sentence(bool ConsumeSemicolon) -> ASTNode {
+        const SourceLocation Loc = tokenLocation(peek());
         consume(TokenType::RETURN);
-        ASTNode expr = parse_expression(Precedence::LOWEST);
-        if (consumeSemicolon)
+        ASTNode const Expr = parse_expression(Precedence::LOWEST);
+        if (ConsumeSemicolon) {
             consume(TokenType::SEMICOLON);
-        return ReturnStmtNode{arena.allocate<ASTNode>(expr), loc};
+}
+        return ReturnStmtNode{.expression=arena.allocate<ASTNode>(Expr), .loc=Loc};
     }
 
-    ASTNode Parser::parse_primary() {
-        if (readWriteNameTable.contains(peek().val)) {
-            const Token nameToken = peek();
-            std::string name = nameToken.val;
+    auto Parser::parse_primary() -> ASTNode {
+        if (ReadWriteNameTable.contains(peek().val)) {
+            const Token NameToken = peek();
+            std::string Name = NameToken.val;
             consume(TokenType::IDENTIFIER);
             consume(TokenType::LPARAM);
-            ASTNode addr = parse_expression(Precedence::LOWEST);
-            if (name.find("read") != std::string::npos) {
-                readAddrNode ret;
-                ret.loc = tokenLocation(nameToken);
-                ret.quantity = std::stoi(name.data()+4)/8;
-                ret.addr = arena.allocate<ASTNode>(addr);
+            ASTNode const Addr = parse_expression(Precedence::LOWEST);
+            if (Name.find("read") != std::string::npos) {
+                readAddrNode Ret;
+                Ret.loc = tokenLocation(NameToken);
+                Ret.quantity = std::stoi(Name.data()+4)/8;
+                Ret.addr = arena.allocate<ASTNode>(Addr);
                 consume(TokenType::RPARAM);
-                return ret;
+                return Ret;
             }
-            else
+             { {
                 print_error("Write can't be used as an expression");
+}
+}
         }
         else if (TokenType::IDENTIFIER == peek().type) {
-            const Token nameToken = peek();
-            const std::string& name = nameToken.val;
-            ASTNode ret;
+            const Token NameToken = peek();
+            const std::string& Name = NameToken.val;
+            ASTNode Ret;
             consume(TokenType::IDENTIFIER);
             if (TokenType::LPARAM == peek().type) {
                 consume(TokenType::LPARAM);
-                ret = parse_function_call(name, tokenLocation(nameToken));
+                Ret = parse_function_call(Name, tokenLocation(NameToken));
             }
             else if (TokenType::DOUBLEDOT == peek().type) {
                 consume(TokenType::DOUBLEDOT);
-                const Token memberToken = peek();
-                std::string memName = memberToken.val;
+                const Token MemberToken = peek();
+                std::string const MemName = MemberToken.val;
                 consume(TokenType::IDENTIFIER);
-                ret = EnumAccessNode{.enumName = name, .enumMember = memName, .loc = tokenLocation(memberToken)};
+                Ret = EnumAccessNode{.enumName = Name, .enumMember = MemName, .loc = tokenLocation(MemberToken)};
             }
             else {
-                ret = VariableAccessNode{.name = name, .loc = tokenLocation(nameToken)};
+                Ret = VariableAccessNode{.name = Name, .loc = tokenLocation(NameToken)};
                 if (peek().type == TokenType::LBRACKET) {
                     consume(TokenType::LBRACKET);
-                    ASTNode index = parse_expression(Precedence::LOWEST);
+                    ASTNode const Index = parse_expression(Precedence::LOWEST);
                     consume(TokenType::RBRACKET);
-                    ret = ArrayAccessNode{
-                        .name = name,
-                        .precision = Type{Type::Kind::INT32},
-                        .index = arena.allocate<ASTNode>(index),
-                        .loc = tokenLocation(nameToken)
+                    Ret = ArrayAccessNode{
+                        .name = Name,
+                        .precision = Type{.kind=Type::Kind::INT32},
+                        .index = arena.allocate<ASTNode>(Index),
+                        .loc = tokenLocation(NameToken),
                     };
                 }
             }
             while (TokenType::DOT == peek().type) {
                 consume(TokenType::DOT);
-                const Token fieldToken = peek();
-                std::string fieldName = fieldToken.val;
+                const Token FieldToken = peek();
+                std::string const FieldName = FieldToken.val;
                 consume(TokenType::IDENTIFIER);
-                ret = StructAccessNode{.baseType = Type{Type::Kind::INT32}, .finalType = Type{Type::Kind::INT32}, .firstPart = arena.allocate<ASTNode>(ret), .fieldName = fieldName, .loc = tokenLocation(fieldToken)};
+                Ret = StructAccessNode{.baseType = Type{.kind=Type::Kind::INT32}, .finalType = Type{.kind=Type::Kind::INT32}, .firstPart = arena.allocate<ASTNode>(Ret), .fieldName = FieldName, .loc = tokenLocation(FieldToken)};
             }
-            return ret;
+            return Ret;
         }
         else {
             if (peek().type == TokenType::INT_SIGNED_32) {
-                const Token number = consume(TokenType::INT_SIGNED_32);
-                return IntAST{.value = std::stoll(number.val), .precision = Type{.kind = Type::Kind::INT32}, .loc = tokenLocation(number)};
+                const Token Number = consume(TokenType::INT_SIGNED_32);
+                return IntAST{.value = std::stoll(Number.val), .precision = Type{.kind = Type::Kind::INT32}, .loc = tokenLocation(Number)};
             }
             if (peek().type == TokenType::FLOAT_SIGNED_32) {
-                const Token number = consume(TokenType::FLOAT_SIGNED_32);
-                return FloatAST{.value = std::stod(number.val), .precision = Type{.kind = Type::Kind::FLOAT32}, .loc = tokenLocation(number)};
+                const Token Number = consume(TokenType::FLOAT_SIGNED_32);
+                return FloatAST{.value = std::stod(Number.val), .precision = Type{.kind = Type::Kind::FLOAT32}, .loc = tokenLocation(Number)};
             }
         }
         print_error("Unknown type: "+peek().type);
     }
 
-    Precedence get_token_precedence(TokenType type) {
-        switch(type) {
+    static auto getTokenPrecedence(TokenType Type) -> Precedence {
+        switch(Type) {
             case TokenType::PLUS:
             case TokenType::MINUS:
                 return Precedence::SUM;
@@ -562,181 +604,189 @@ namespace nbuFrontend {
         }
     }
 
-    ASTNode Parser::parse_expression(int precedence) {
-        Token token = peek();
-        ASTNode left;
+    auto Parser::parse_expression(int Precedence) -> ASTNode {
+        Token const Token = peek();
+        ASTNode Left;
 
-        if (token.type == TokenType::STAR) {
-            consume(token.type);
-            ASTNode operand = parse_expression(Precedence::PREFIX);
-            if (!std::holds_alternative<VariableAccessNode>(operand)) {
+        if (Token.type == TokenType::STAR) {
+            consume(Token.type);
+            ASTNode Operand = parse_expression(Precedence::PREFIX);
+            if (!std::holds_alternative<VariableAccessNode>(Operand)) {
                 print_error("Only variable accesses can be dereferenced");
             }
-            VariableAccessNode access = std::get<VariableAccessNode>(operand);
-            ++access.derefLevel;
-            left = access;
-        } else if (token.type == TokenType::EXCLAMATION ||
-            token.type == TokenType::NOT ||
-            token.type == TokenType::MINUS) {
+            VariableAccessNode Access = std::get<VariableAccessNode>(Operand);
+            ++Access.derefLevel;
+            Left = Access;
+        } else if (Token.type == TokenType::EXCLAMATION ||
+            Token.type == TokenType::NOT ||
+            Token.type == TokenType::MINUS) {
             
-            consume(token.type);
+            consume(Token.type);
 
-            ASTNode operand = parse_expression(Precedence::PREFIX);
+            ASTNode const Operand = parse_expression(Precedence::PREFIX);
 
-            left = UnaryOpNode{.op = token.type, .precision = Type{Type::Kind::INT32}, .operand = arena.allocate<ASTNode>(operand), .loc = tokenLocation(token)};
+            Left = UnaryOpNode{.op = Token.type, .precision = Type{.kind=Type::Kind::INT32}, .operand = arena.allocate<ASTNode>(Operand), .loc = tokenLocation(Token)};
         } else {
-            left = parse_primary();
+            Left = parse_primary();
         }
 
-        while (precedence < get_token_precedence(peek().type)) {
-            Token op = peek();
-            consume(op.type);
+        while (Precedence < getTokenPrecedence(peek().type)) {
+            Token const Op = peek();
+            consume(Op.type);
 
-            ASTNode right = parse_expression(get_token_precedence(op.type));
+            ASTNode const Right = parse_expression(getTokenPrecedence(Op.type));
 
-            left = BinaryOpNode{.op = op.type,.precision=Type{Type::Kind::INT32},.left = arena.allocate<ASTNode>(left),.right = arena.allocate<ASTNode>(right),.loc = tokenLocation(op)};
+            Left = BinaryOpNode{.op = Op.type,.precision=Type{.kind=Type::Kind::INT32},.left = arena.allocate<ASTNode>(Left),.right = arena.allocate<ASTNode>(Right),.loc = tokenLocation(Op)};
         }
-        return left;
+        return Left;
     }
 
-    std::vector<ASTNode> Parser::parse() {
-        std::vector<ASTNode> astnodes;
-        Token token = peek();
-        while (token.type != TokenType::EOFTOKEN) {
-            if (token.type == TokenType::ENUM) {
-                astnodes.push_back(parse_enum());
+    auto Parser::parse() -> std::vector<ASTNode> {
+        std::vector<ASTNode> Astnodes;
+        Token Token = peek();
+        while (Token.type != TokenType::EOFTOKEN) {
+            if (Token.type == TokenType::ENUM) {
+                Astnodes.push_back(parse_enum());
             }
-            else if (token.type == TokenType::STRUCT) {
-                astnodes.push_back(parse_struct());
+            else if (Token.type == TokenType::STRUCT) {
+                Astnodes.push_back(parse_struct());
             }
-            else if (typeTable.find(peek().val) == typeTable.end()) { // support variable & function declarations
+            else if (!typeTable.contains(peek().val)) { // support variable & function declarations
                 print_error("Only variables or functions can be declared at file root level");
             }
             else {
-                Type type = parse_type();
-                const size_t length = parse_array_length();
-                std::string name = peek().val;
-                const SourceLocation loc = tokenLocation(peek());
+                Type const Type = parse_type();
+                const size_t Length = parse_array_length();
+                std::string const Name = peek().val;
+                const SourceLocation Loc = tokenLocation(peek());
                 consume(TokenType::IDENTIFIER);
                 if (peek().type == TokenType::LPARAM) {
-                    if (length != 0)
+                    if (Length != 0) {
                         print_error("Functions cannot return arrays");
-                    astnodes.push_back(parse_function(name, type, loc));
+}
+                    Astnodes.push_back(parse_function(Name, Type, Loc));
                 }
-                else
-                    astnodes.push_back(parse_variable_sentence(name, type, loc, length));
+                else { {
+                    Astnodes.push_back(parse_variable_sentence(Name, Type, Loc, Length));
+}
+}
             }
-            token = peek();
+            Token = peek();
         }
-        return astnodes;
+        return Astnodes;
     }
 
-    ASTNode Parser::parse_variable_sentence(const std::string& name, Type type, const SourceLocation& loc, size_t length) {
+    auto Parser::parse_variable_sentence(const std::string& Name, const Type& Type, const SourceLocation& Loc, size_t Length) -> ASTNode {
         if (peek().type != TokenType::EQUAL) {
             consume(TokenType::SEMICOLON);
-            return VariableDeclareNode{ .name = name, .type = type, .length = length, .info = nullptr, .loc = loc};
+            return VariableDeclareNode{ .name = Name, .type = Type, .length = Length, .info = nullptr, .loc = Loc};
         }
         consume(TokenType::EQUAL);
-        ASTNode info = parse_expression(Precedence::LOWEST);
+        ASTNode const Info = parse_expression(Precedence::LOWEST);
         consume(TokenType::SEMICOLON);
-        return VariableDeclareNode{.name = name, .type = type, .length = length, .info = arena.allocate<ASTNode>(info), .loc = loc};
+        return VariableDeclareNode{.name = Name, .type = Type, .length = Length, .info = arena.allocate<ASTNode>(Info), .loc = Loc};
     }
 
-    ASTNode Parser::parse_parameter() {
-        VariableDeclareNode ret;
-        ret.info = nullptr;
-        ret.type = parse_type();
-        ret.length = parse_array_length();
-        ret.name = peek().val;
-        ret.loc = tokenLocation(peek());
+    auto Parser::parse_parameter() -> ASTNode {
+        VariableDeclareNode Ret;
+        Ret.info = nullptr;
+        Ret.type = parse_type();
+        Ret.length = parse_array_length();
+        Ret.name = peek().val;
+        Ret.loc = tokenLocation(peek());
         consume(TokenType::IDENTIFIER);
         if (peek().type == TokenType::EQUAL) {
             consume(TokenType::EQUAL);
-            ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
+            Ret.info = arena.allocate<ASTNode>(parse_expression(Precedence::LOWEST));
         }
-        else
-            ret.info = nullptr;
+        else { {
+            Ret.info = nullptr;
+}
+}
 
-        return ret;
+        return Ret;
     }
 
-    ASTNode Parser::parse_function(const std::string& name, Type retValue, const SourceLocation& loc) {
-        FuncStmtNode ret;
-        ret.name = name;
-        ret.retType = retValue;
-        ret.loc = loc;
+    auto Parser::parse_function(const std::string& Name, Type RetValue, const SourceLocation& Loc) -> ASTNode {
+        FuncStmtNode Ret;
+        Ret.name = Name;
+        Ret.retType = std::move(RetValue);
+        Ret.loc = Loc;
         consume(TokenType::LPARAM);
         while (peek().type != TokenType::RPARAM) {
-            ret.parameters.push_back(arena.allocate<ASTNode>(parse_parameter()));
-            if (peek().type != TokenType::RPARAM)
+            Ret.parameters.push_back(arena.allocate<ASTNode>(parse_parameter()));
+            if (peek().type != TokenType::RPARAM) {
                 consume(TokenType::COMMA);
+}
         }
         consume(TokenType::RPARAM);
-        if (peek().type == TokenType::LBRAK) 
-            ret.code = arena.allocate<ASTNode>(parse_block());
-        else if (peek().type == TokenType::SEMICOLON)
-            ret.code = nullptr;
-        else 
-            ret.code = arena.allocate<ASTNode>(parse_sentence());
-        return ret; 
+        if (peek().type == TokenType::LBRAK) { 
+            Ret.code = arena.allocate<ASTNode>(parse_block());
+        } else if (peek().type == TokenType::SEMICOLON) {
+            Ret.code = nullptr;
+        } else { 
+            Ret.code = arena.allocate<ASTNode>(parse_sentence());
+}
+        return Ret; 
     }
 
-    ASTNode Parser::parse_enum() {
+    auto Parser::parse_enum() -> ASTNode {
         consume(TokenType::ENUM);
-        const Token nameToken = peek();
-        std::string name = nameToken.val;
+        const Token NameToken = peek();
+        std::string const Name = NameToken.val;
         consume(TokenType::IDENTIFIER);
         consume(TokenType::LBRAK);
-        int i = 0;
-        EnumDeclNode ret;
-        ret.name = name;
-        ret.loc = tokenLocation(nameToken);
+        int I = 0;
+        EnumDeclNode Ret;
+        Ret.name = Name;
+        Ret.loc = tokenLocation(NameToken);
         while (peek().type != TokenType::RBRAK) {
-            std::string memName = peek().val;
+            std::string const MemName = peek().val;
             consume(TokenType::IDENTIFIER);
             if (peek().type == TokenType::EQUAL) {
                 consume(TokenType::EQUAL);
-                i = std::stoi(peek().val);
+                I = std::stoi(peek().val);
                 consume(TokenType::INT_SIGNED_32);  
             } 
-            ret.members.emplace_back(memName,i++);
-            if (peek().type != TokenType::RBRAK) 
+            Ret.members.emplace_back(MemName,I++);
+            if (peek().type != TokenType::RBRAK) { 
                 consume(TokenType::COMMA);
+}
         }
-        typeTable.emplace(name, Type{.kind = Type::Kind::ENUM, .name = name});
+        typeTable.emplace(Name, Type{.kind = Type::Kind::ENUM, .name = Name});
         consume(TokenType::RBRAK);
-        return ret;
+        return Ret;
     }
 
-    ASTNode Parser::parse_struct() {
+    auto Parser::parse_struct() -> ASTNode {
         consume(TokenType::STRUCT);
-        const Token nameToken = peek();
-        const std::string& name = nameToken.val;
+        const Token NameToken = peek();
+        const std::string& Name = NameToken.val;
         consume(TokenType::IDENTIFIER);
         consume(TokenType::LBRAK);
-        StructDeclNode ret;
-        ret.structName = name;
-        ret.loc = tokenLocation(nameToken);
+        StructDeclNode Ret;
+        Ret.structName = Name;
+        Ret.loc = tokenLocation(NameToken);
         while (peek().type != TokenType::RBRAK) {
-            Type type = parse_type();
-	    std::string fieldName = peek().val;
-	    ret.fields.emplace_back(fieldName, type);
+            Type const Type = parse_type();
+	    std::string const FieldName = peek().val;
+	    Ret.fields.emplace_back(FieldName, Type);
 	    consume(TokenType::IDENTIFIER);
             if (peek().type != TokenType::RBRAK) {
                 consume(TokenType::COMMA);
             }
         }
-        typeTable.emplace(name, Type{.kind = Type::Kind::STRUCT, .name = name});
+        typeTable.emplace(Name, Type{.kind = Type::Kind::STRUCT, .name = Name});
         consume(TokenType::RBRAK);
-        return ret;
+        return Ret;
     }
 
-    [[noreturn]] void Parser::print_error(const std::string& msg) {
+    [[noreturn]] void Parser::print_error(const std::string& Msg) {
         if (diagnostics != nullptr) {
-            diagnostics->error(tokenLocation(peek()), msg);
+            diagnostics->error(tokenLocation(peek()), Msg);
         } else {
-            std::cerr << "Error : " << msg << std::endl;
-            std::cerr << "Line : " << peek().line << " Column : " << peek().column << std::endl;
+            std::cerr << "Error : " << Msg << '\n';
+            std::cerr << "Line : " << peek().line << " Column : " << peek().column << '\n';
         }
         throw ParseAbort{};
     }

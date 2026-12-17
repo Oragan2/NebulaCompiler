@@ -89,7 +89,7 @@ namespace nbuFrontend {
     std::vector<Token> lexer(std::istream& file);
     std::ostream& operator<<(std::ostream& os, TokenType token); 
     std::string operator+(const std::string& str, TokenType token);
-    std::string token_to_str(TokenType token);
+    std::string_view token_to_str(TokenType token);
 }
 
 #endif
