@@ -1,38 +1,47 @@
 #include "semantic.h"
+#include "diagnostics.h"
 #include "type.h"
 #include "lexer.h"
 #include "parser.h"
+#include <algorithm>
 #include <cstddef>
+#include <ranges>
 #include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
 #include <iostream>
 #include <string>
-#include <algorithm>
 
-template<class... Ts> struct overloads : Ts... { using Ts::operator()...; };
-template<class... Ts> overloads(Ts...) -> overloads<Ts...>;
+namespace {
+template<class... Ts> struct Overloads : Ts... { using Ts::operator()...; }; // NOLINT(misc-multiple-inheritance)
+template<class... Ts> Overloads(Ts...) -> Overloads<Ts...>;
+} // namespace
 
 namespace nbuFrontend {
-    std::unordered_set<TokenType> compOp = {
-        TokenType::EQUALEQUAL,
-        TokenType::MT,
-        TokenType::MTE,
-        TokenType::LT,
-        TokenType::LTE,
-        TokenType::DIFFERENT
-    };
+    namespace {
+    auto getCompOp() -> const std::unordered_set<TokenType>& {
+        static const std::unordered_set<TokenType> KCompOp = {
+            TokenType::EQUALEQUAL,
+            TokenType::MT,
+            TokenType::MTE,
+            TokenType::LT,
+            TokenType::LTE,
+            TokenType::DIFFERENT,
+        };
+        return KCompOp;
+    }
+    } // namespace
 
-    Semantic::Semantic(std::vector<ASTNode>& nodes) : nodes{nodes}, currentFunc() {}
-    Semantic::Semantic(std::vector<ASTNode>& nodes, DiagnosticEngine& diagnostics) : nodes{nodes}, currentFunc(), diagnostics{&diagnostics} {}
+    Semantic::Semantic(std::vector<ASTNode>& Nodes) : nodes{Nodes}, currentFunc() {}
+    Semantic::Semantic(std::vector<ASTNode>& Nodes, DiagnosticEngine& Diagnostics) : nodes{Nodes}, currentFunc(), diagnostics{&Diagnostics} {}
 
-    std::vector<ASTNode>& Semantic::getNodes() {
+    auto Semantic::getNodes() -> std::vector<ASTNode>& {
         return nodes;
     }
 
-    bool Semantic::isIntegerKind(Type::Kind kind) const {
-        switch (kind) {
+    bool Semantic::isIntegerKind(Type::Kind Kind) {
+        switch (Kind) {
             case Type::Kind::INT8:
             case Type::Kind::UINT8:
             case Type::Kind::INT16:
@@ -49,799 +58,833 @@ namespace nbuFrontend {
         }
     }
 
-    bool Semantic::isFloatKind(Type::Kind kind) const {
-        return kind == Type::Kind::FLOAT32 || kind == Type::Kind::FLOAT64;
+    bool Semantic::isFloatKind(Type::Kind Kind) {
+        return Kind == Type::Kind::FLOAT32 || Kind == Type::Kind::FLOAT64;
     }
 
-    bool Semantic::isNumericType(const Type& type) const {
-        return type.pointerLevel == 0 &&
-               (isIntegerKind(type.kind) || isFloatKind(type.kind));
+    auto Semantic::isNumericType(const Type& Type) const -> bool { // NOLINT(readability-convert-member-functions-to-static)
+        return Type.pointerLevel == 0 &&
+               (isIntegerKind(Type.kind) || isFloatKind(Type.kind));
     }
 
-    std::pair<size_t, size_t> Semantic::sizeAndAlignment(const Type& type) const {
-        if (type.pointerLevel > 0) {
+    auto Semantic::sizeAndAlignment(const Type& Type) const -> std::pair<size_t, size_t> {
+        if (Type.pointerLevel > 0) {
             return {8, 8};
         }
-        if (type.kind == Type::Kind::VOID) {
+        if (Type.kind == Type::Kind::VOID) {
             return {0, 1};
         }
-        if (type.kind == Type::Kind::STRUCT) {
-            const auto found = globalStructRegistery.find(type.name);
-            if (found != globalStructRegistery.end()) {
-                return {found->second.size, found->second.alignment};
+        if (Type.kind == Type::Kind::STRUCT) {
+            const auto Found = globalStructRegistery.find(Type.name);
+            if (Found != globalStructRegistery.end()) {
+                return {Found->second.size, Found->second.alignment};
             }
             return {0, 1};
         }
-        if (type.kind == Type::Kind::ENUM) {
-            const auto found = globalEnumRegistry.find(type.name);
-            if (found != globalEnumRegistry.end()) {
-                const size_t size = typeSize[found->second.backing_type.kind];
-                return {size, size == 0 ? 1 : size};
+        if (Type.kind == Type::Kind::ENUM) {
+            const auto Found = globalEnumRegistry.find(Type.name);
+            if (Found != globalEnumRegistry.end()) {
+                const size_t Size = TypeSize.at(Found->second.backing_type.kind);
+                return {Size, Size == 0 ? 1 : Size};
             }
             return {0, 1};
         }
-        const size_t size = typeSize[type.kind];
-        return {size, size == 0 ? 1 : size};
+        const size_t Size = TypeSize.at(Type.kind);
+        return {Size, Size == 0 ? 1 : Size};
     }
 
-    void Semantic::applyExpectedType(ASTNode& node, const Type& expected) {
-        std::visit(overloads {
-            [&](IntAST& n) {
-                if (expected.pointerLevel > 0) {
-                    if (n.value == 0)
-                        n.precision = expected;
+    void Semantic::applyExpectedType(ASTNode& Node, const Type& Expected) {
+        std::visit(Overloads {
+            [&](IntAST& N) -> void {
+                if (Expected.pointerLevel > 0) {
+                    if (N.value == 0) {
+                        N.precision = Expected;
+}
                 }
-                else if (isIntegerKind(expected.kind)) {
-                    n.precision = expected;
+                else if (isIntegerKind(Expected.kind)) {
+                    N.precision = Expected;
                 }
             },
-            [&](FloatAST& n) {
-                if (expected.pointerLevel == 0 && isFloatKind(expected.kind))
-                    n.precision = expected;
+            [&](FloatAST& N) -> void {
+                if (Expected.pointerLevel == 0 && isFloatKind(Expected.kind)) {
+                    N.precision = Expected;
+}
             },
-            [&](BinaryOpNode& n) {
-                if (compOp.contains(n.op) || !isNumericType(expected))
+            [&](BinaryOpNode& N) -> void {
+                if (getCompOp().contains(N.op) || !isNumericType(Expected)) {
                     return;
-                applyExpectedType(*n.left, expected);
-                applyExpectedType(*n.right, expected);
-                n.precision = resolve_type(type_precision(*n.left), type_precision(*n.right));
+}
+                applyExpectedType(*N.left, Expected);
+                applyExpectedType(*N.right, Expected);
+                N.precision = resolve_type(type_precision(*N.left), type_precision(*N.right));
             },
-            [&](UnaryOpNode& n) {
-                if (n.op != TokenType::MINUS || !isNumericType(expected))
+            [&](UnaryOpNode& N) -> void {
+                if (N.op != TokenType::MINUS || !isNumericType(Expected)) {
                     return;
-                applyExpectedType(*n.operand, expected);
-                n.precision = type_precision(*n.operand);
+}
+                applyExpectedType(*N.operand, Expected);
+                N.precision = type_precision(*N.operand);
             },
-            [&](auto&) {}
-        }, node);
+            [&](auto&) -> auto {},
+        }, Node);
     }
 
-    std::pair<int, int> Semantic::semanticAnalyses() {
-        for (ASTNode& node : nodes) {
-            std::visit(overloads {
-                [this](FuncStmtNode& n) {
-                    currentFunc = FunctionInfo{.name = n.name, .retType = n.retType, .id = functionCounter++};
-                    for (ASTNode*& parameterNode : n.parameters) {
-                        std::visit(overloads {
-                            [this](VariableDeclareNode& n) {
-                                currentFunc.paramType.emplace_back(n.type);
+    auto Semantic::semanticAnalyses() -> std::pair<int, int> {
+        for (ASTNode& Node : nodes) {
+            std::visit(Overloads {
+                [this](FuncStmtNode& N) -> void {
+                    currentFunc = FunctionInfo{.name = N.name, .retType = N.retType, .id = functionCounter++};
+                    for (ASTNode*& ParameterNode : N.parameters) {
+                        std::visit(Overloads {
+                            [this](VariableDeclareNode& N) -> void {
+                                currentFunc.paramType.emplace_back(N.type);
                             },
-                            [this](auto& n) {print_error(n.loc, "only variable declaration can be done in the function declaration"); }
-                        },*parameterNode);
+                            [this](auto& N) -> auto {print_error(N.loc, "only variable declaration can be done in the function declaration"); },
+                        },*ParameterNode);
                     }
                     functions.emplace(currentFunc.name, currentFunc);      
-                    n.id = currentFunc.id;   
+                    N.id = currentFunc.id;   
                 },
-                [this](auto& n) {}
-            }, node);
+                [this](auto& N) -> auto {},
+            }, Node);
         }
 
-        for (ASTNode& node : nodes) {
-            std::visit(overloads {
-                [this](VariableDeclareNode& n) {
-                    auto [elementSize, alignment] = sizeAndAlignment(n.type);
-                    const size_t size = n.length > 0 ? elementSize * n.length : elementSize;
-                    SymboleInfo info{.type = n.type, .stackOffset = 0, .name = n.name, .isGlobal = true, .size = size, .length = n.length};
-                    globalSymbolTable.emplace(n.name, info);
-                    n.vInfo = info;
-                    if (n.info != nullptr) {
-                        codeSemanticAnalyses(*n.info);
-                        applyExpectedType(*n.info, n.type);
-                        Type retType = type_precision(*n.info);
-                        if (retType != n.type) {
-                            Type promote = tryPromote(retType, n.type);
-                            if (promote == retType) {
-                                print_error(n.loc, "The variable is a "+n.type+" but tried to declare it a "+promote);
+        for (ASTNode& Node : nodes) {
+            std::visit(Overloads {
+                [this](VariableDeclareNode& N) -> void {
+                    auto [ElementSize, Alignment] = sizeAndAlignment(N.type);
+                    const size_t Size = N.length > 0 ? ElementSize * N.length : ElementSize;
+                    SymboleInfo Info{.type = N.type, .stackOffset = 0, .name = N.name, .isGlobal = true, .size = Size, .length = N.length};
+                    globalSymbolTable.emplace(N.name, Info);
+                    N.vInfo = std::move(Info);
+                    if (N.info != nullptr) {
+                        codeSemanticAnalyses(*N.info);
+                        applyExpectedType(*N.info, N.type);
+                        Type const RetType = type_precision(*N.info);
+                        if (RetType != N.type) {
+                            Type const Promote = tryPromote(RetType, N.type);
+                            if (Promote == RetType) {
+                                print_error(N.loc, "The variable is a "+N.type+" but tried to declare it a "+Promote);
                             } else {
-                                warnImplicitConversion(retType, n.type, locationOf(*n.info));
+                                warnImplicitConversion(RetType, N.type, locationOf(*N.info));
                             }
-                            n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
+                            N.info = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = RetType, .info = N.info, .loc = locationOf(*N.info)});
                         }
                     }
                 },
-                [this](FuncStmtNode& n) {
-                    currentFunc = functions[n.name];
+                [this](FuncStmtNode& N) -> void {
+                    currentFunc = functions[N.name];
                     scopeStack.emplace_back();
                     offset = 0;
-                    for (ASTNode*& parameterNode : n.parameters) {
-                        std::visit(overloads {
-                            [&](VariableDeclareNode& param) {
-                                if (param.type.kind == Type::Kind::ENUM && param.type.pointerLevel == 0)
-                                    param.type = globalEnumRegistry[param.type.name].backing_type;
-                                auto [elementSize, alignment] = sizeAndAlignment(param.type);
-                                const size_t size = param.length > 0 ? elementSize * param.length : elementSize;
-                                offset = (offset + alignment - 1) & ~(alignment - 1);
-                                param.vInfo = SymboleInfo{param.type, offset, param.name, false, size, param.length};
-                                scopeStack.back().emplace(param.name, param.vInfo);
-                                offset += size;
-                                if (param.info != nullptr) {
-                                    codeSemanticAnalyses(*param.info);
-                                    applyExpectedType(*param.info, param.type);
-                                    Type retType = type_precision(*param.info);
-                                    if (retType != param.type) {
-                                        Type promote = tryPromote(retType, param.type);
-                                        if (promote == retType) {
-                                            print_error(param.loc, "The variable is a "+param.type+" but tryed to declare it a "+promote);
+                    for (ASTNode*& ParameterNode : N.parameters) {
+                        std::visit(Overloads {
+                            [&](VariableDeclareNode& Param) -> void {
+                                if (Param.type.kind == Type::Kind::ENUM && Param.type.pointerLevel == 0) {
+                                    Param.type = globalEnumRegistry[Param.type.name].backing_type;
+}
+                                auto [ElementSize, Alignment] = sizeAndAlignment(Param.type);
+                                const size_t Size = Param.length > 0 ? ElementSize * Param.length : ElementSize;
+                                offset = (offset + Alignment - 1) & ~(Alignment - 1);
+                                Param.vInfo = SymboleInfo{.type=Param.type, .stackOffset=offset, .name=Param.name, .isGlobal=false, .size=Size, .length=Param.length};
+                                scopeStack.back().emplace(Param.name, Param.vInfo);
+                                offset += Size;
+                                if (Param.info != nullptr) {
+                                    codeSemanticAnalyses(*Param.info);
+                                    applyExpectedType(*Param.info, Param.type);
+                                    Type const RetType = type_precision(*Param.info);
+                                    if (RetType != Param.type) {
+                                        Type const Promote = tryPromote(RetType, Param.type);
+                                        if (Promote == RetType) {
+                                            print_error(Param.loc, "The variable is a "+Param.type+" but tryed to declare it a "+Promote);
                                         } else {
-                                            warnImplicitConversion(retType, param.type, locationOf(*param.info));
+                                            warnImplicitConversion(RetType, Param.type, locationOf(*Param.info));
                                         }
-                                        param.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = param.info, .loc = locationOf(*param.info)});
+                                        Param.info = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = RetType, .info = Param.info, .loc = locationOf(*Param.info)});
                                     }
                                 }
                             },
-                            [&](auto& n) {print_error(n.loc, "only variable declaration can be done in the function declaration"); }
-                        },*parameterNode);
+                            [&](auto& N) -> auto {print_error(N.loc, "only variable declaration can be done in the function declaration"); },
+                        },*ParameterNode);
                     }
-                    if (n.code != nullptr) {
-                        codeSemanticAnalyses(*n.code);
-                        bool hasreturn = hasReturn(*n.code);
-                        if (n.retType != typeTable["void"] && !hasreturn) {
-                            print_error(n.loc, "Function supposed to return a "+n.retType+" but doesn't return anything");
+                    if (N.code != nullptr) {
+                        codeSemanticAnalyses(*N.code);
+                        bool const Hasreturn = hasReturn(*N.code);
+                        if (N.retType != TypeTable["void"] && !Hasreturn) {
+                            print_error(N.loc, "Function supposed to return a "+N.retType+" but doesn't return anything");
                         }
                     }
                     scopeStack.pop_back();
                     offset = 0;
                 },
-                [this](const EnumDeclNode& n) {
-                    size_t max_value = 0;
-                    for (const auto& member : n.members) {
-                        if (static_cast<size_t>(member.second) > max_value) {
-                            max_value = member.second;
+                [this](const EnumDeclNode& N) -> void {
+                    size_t MaxValue = 0;
+                    for (const auto& Member : N.members) {
+                        if (std::cmp_greater(Member.second, MaxValue)) {
+                            MaxValue = Member.second;
                         }
                     }
-                    globalEnumRegistry.emplace(n.name, EnumVariantInfo{.backing_type = max_value > 255 ? Type{Type::Kind::UINT16} : Type{Type::Kind::UINT8}});
-                    for (const auto&[member,value] : n.members) {
-                        globalEnumRegistry.emplace(n.name+"::"+member, EnumVariantInfo{value, max_value > 255 ? Type{Type::Kind::UINT16} : Type{Type::Kind::UINT8}});
+                    globalEnumRegistry.emplace(N.name, EnumVariantInfo{.backing_type = MaxValue > 255 ? Type{.kind=Type::Kind::UINT16} : Type{.kind=Type::Kind::UINT8}});
+                    for (const auto&[Member,Value] : N.members) {
+                        globalEnumRegistry.emplace(N.name+"::"+Member, EnumVariantInfo{.raw_value=Value, .backing_type=MaxValue > 255 ? Type{.kind=Type::Kind::UINT16} : Type{.kind=Type::Kind::UINT8}});
                     }
                 },
-                [this](const StructDeclNode& n) {
-                    StructTypeInfo info;
-                    for (const auto& [name, type] : n.fields) {
-                        info.fields.emplace_back(name, type);
+                [this](const StructDeclNode& N) -> void {
+                    StructTypeInfo Info;
+                    for (const auto& [Name, Type] : N.fields) {
+                        Info.fields.emplace_back(Name, Type);
                     }
-                    structSize(info);
-                    globalStructRegistery.emplace(n.structName, info);
+                    structSize(Info);
+                    globalStructRegistery.emplace(N.structName, Info);
                 },
-                [this](const auto& n) {
-                    print_error(n.loc, "only variables and function declare at file root"); // fall back incase the parser didn't already took care of it
-                }
-            }, node);
+                [this](const auto& N) -> auto {
+                    print_error(N.loc, "only variables and function declare at file root"); // fall back incase the parser didn't already took care of it
+                },
+            }, Node);
         }
 
         return {errorNumber, warningNumber};
     }
 
-    void Semantic::structSize(StructTypeInfo& info) {
-        size_t ret = 0;
-        size_t maxAlignment = 1;
-        for (auto& field : info.fields) {
-            auto [size, alignment] = sizeAndAlignment(field.type);
-            maxAlignment = std::max(maxAlignment, alignment);
+    void Semantic::structSize(StructTypeInfo& Info) {
+        size_t Ret = 0;
+        size_t MaxAlignment = 1;
+        for (auto& Field : Info.fields) {
+            auto [Size, Alignment] = sizeAndAlignment(Field.type);
+            MaxAlignment = std::max(MaxAlignment, Alignment);
             
-            ret = (ret + alignment - 1) & ~(alignment - 1);
-            field.offset = ret;
-            ret += size;
+            Ret = (Ret + Alignment - 1) & ~(Alignment - 1);
+            Field.offset = Ret;
+            Ret += Size;
         }
 
-        ret = (ret + maxAlignment - 1) & ~(maxAlignment - 1);
-        info.alignment = maxAlignment;
-        info.size = ret;
+        Ret = (Ret + MaxAlignment - 1) & ~(MaxAlignment - 1);
+        Info.alignment = MaxAlignment;
+        Info.size = Ret;
     }
     
-    bool Semantic::hasReturn(const ASTNode& n) {
-        return std::visit(overloads{
-            [this](const ReturnStmtNode& n) {
+    auto Semantic::hasReturn(const ASTNode& N) -> bool {
+        return std::visit(Overloads{
+            [this](const ReturnStmtNode&) -> bool {
                 return true;
             },
-            [this](const BlockStmtNode& n) {
-                for (const auto& node : n.codes) {
-                    if (hasReturn(*node)) return true;
-                }
+            [this](const BlockStmtNode& N) -> bool {
+                return std::ranges::any_of(N.codes, [this](const auto& Node) {
+                    return hasReturn(*Node);
+                });
+            },
+            [this](const IfStmtNode& N) -> bool {
+                return hasReturn(*N.ifNode) && (N.elseNode != nullptr && hasReturn(*N.elseNode));
+            },
+            [this](const auto&) -> auto {
                 return false;
             },
-            [this](const IfStmtNode& n) {
-                if (hasReturn(*n.ifNode)) {
-                    if (n.elseNode != nullptr && hasReturn(*n.elseNode)) return true;
-                }
-                return false;
-            },
-            [this](const auto& n) {
-                return false;
-            }
-        },n);
+        },N);
     }
 
-    void Semantic::codeSemanticAnalyses(ASTNode& node) {
-        std::visit(overloads {
-            [this](IntAST& n) {},
-            [this](FloatAST& n) {},
-            [this](ReturnStmtNode& n) {
-                codeSemanticAnalyses(*n.expression);
-                applyExpectedType(*n.expression, currentFunc.retType);
-                Type retVal = type_precision(*n.expression);
-                if (retVal != currentFunc.retType) {
-                    Type promoted = tryPromote(retVal, currentFunc.retType);
-                    if (promoted == retVal) {
-                        print_error(n.loc, "function returned a different type from the announced value, returns : "+promoted+" instead of a "+currentFunc.retType);
+    void Semantic::codeSemanticAnalyses(ASTNode& Node) {
+        std::visit(Overloads {
+            [this](IntAST& N) -> void {},
+            [this](FloatAST& N) -> void {},
+            [this](ReturnStmtNode& N) -> void {
+                codeSemanticAnalyses(*N.expression);
+                applyExpectedType(*N.expression, currentFunc.retType);
+                Type const RetVal = type_precision(*N.expression);
+                if (RetVal != currentFunc.retType) {
+                    Type const Promoted = tryPromote(RetVal, currentFunc.retType);
+                    if (Promoted == RetVal) {
+                        print_error(N.loc, "function returned a different type from the announced value, returns : "+Promoted+" instead of a "+currentFunc.retType);
                     } else {
-                        warnImplicitConversion(retVal, currentFunc.retType, locationOf(*n.expression));
+                        warnImplicitConversion(RetVal, currentFunc.retType, locationOf(*N.expression));
                     }
-                    PromotionNode node{.topromote = promoted, .was = retVal, .info = n.expression, .loc = locationOf(*n.expression)};
-                    n.expression = arena.allocate<ASTNode>(node);
+                    PromotionNode Node{.topromote = Promoted, .was = RetVal, .info = N.expression, .loc = locationOf(*N.expression)};
+                    N.expression = Arena.allocate<ASTNode>(Node);
                 }
             },
-            [this](BinaryOpNode& n) {
-                codeSemanticAnalyses(*n.left);
-                codeSemanticAnalyses(*n.right);
-                if (compOp.contains(n.op)) {
-                    Type left = type_precision(*n.left);
-                    Type right = type_precision(*n.right);
-                    if (left != right) {
-                        Type promote = tryPromote(left,right);
-                        if (promote != right) {
-                            promote = tryPromote(right, left);
-                            if (promote != left) {
-                                print_error(n.loc, "Can't compare a "+left+" to a "+right);
+            [this](BinaryOpNode& N) -> void {
+                codeSemanticAnalyses(*N.left);
+                codeSemanticAnalyses(*N.right);
+                if (getCompOp().contains(N.op)) {
+                    Type const Left = type_precision(*N.left);
+                    Type const Right = type_precision(*N.right);
+                    if (Left != Right) {
+                        Type Promote = tryPromote(Left,Right);
+                        if (Promote != Right) {
+                            Promote = tryPromote(Right, Left);
+                            if (Promote != Left) {
+                                print_error(N.loc, "Can't compare a "+Left+" to a "+Right);
                             }
-                            n.right = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = right, .info = n.right, .loc = locationOf(*n.right)});
+                            N.right = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = Right, .info = N.right, .loc = locationOf(*N.right)});
                         }
-                        n.left = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = left, .info = n.left, .loc = locationOf(*n.left)});
+                        N.left = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = Left, .info = N.left, .loc = locationOf(*N.left)});
                     }
                 }
                 else {
-                    Type l = type_precision(*n.left);
-                    Type r = type_precision(*n.right);
-                    n.precision = resolve_type(l, r);
+                    Type const L = type_precision(*N.left);
+                    Type const R = type_precision(*N.right);
+                    N.precision = resolve_type(L, R);
                 }
             },
-            [this](VariableDeclareNode& n) {
-                if (scopeStack.back().contains(n.name)) {
-                    print_error(n.loc, "Variable "+n.name+" was already declared somewhere else");
+            [this](VariableDeclareNode& N) -> void {
+                if (scopeStack.back().contains(N.name)) {
+                    print_error(N.loc, "Variable "+N.name+" was already declared somewhere else");
                 }
-                if (n.type.kind == Type::Kind::ENUM && n.type.pointerLevel == 0)
-                    n.type = globalEnumRegistry[n.type.name].backing_type;
-                auto [elementSize, alignment] = sizeAndAlignment(n.type);
-                const size_t size = n.length > 0 ? elementSize * n.length : elementSize;
-                offset = (offset + alignment - 1) & ~(alignment - 1);
-                scopeStack.back().emplace(n.name, SymboleInfo{.type = n.type, .stackOffset = offset, .name = n.name, .isGlobal = false, .size = size, .length = n.length});
-                offset += size;
-                n.vInfo = scopeStack.back()[n.name];
-                if (n.info != nullptr) {
-                    codeSemanticAnalyses(*n.info);
-                    applyExpectedType(*n.info, n.type);
-                    Type retType = type_precision(*n.info);
-                    if (retType != n.type) {
-                        Type promote = tryPromote(retType, n.type);
-                        if (promote == retType) {
-                            print_error(n.loc, "The variable is a "+n.type+" but tried to declare it a "+promote);
+                if (N.type.kind == Type::Kind::ENUM && N.type.pointerLevel == 0) {
+                    N.type = globalEnumRegistry[N.type.name].backing_type;
+}
+                auto [ElementSize, Alignment] = sizeAndAlignment(N.type);
+                const size_t Size = N.length > 0 ? ElementSize * N.length : ElementSize;
+                offset = (offset + Alignment - 1) & ~(Alignment - 1);
+                scopeStack.back().emplace(N.name, SymboleInfo{.type = N.type, .stackOffset = offset, .name = N.name, .isGlobal = false, .size = Size, .length = N.length});
+                offset += Size;
+                N.vInfo = scopeStack.back()[N.name];
+                if (N.info != nullptr) {
+                    codeSemanticAnalyses(*N.info);
+                    applyExpectedType(*N.info, N.type);
+                    Type const RetType = type_precision(*N.info);
+                    if (RetType != N.type) {
+                        Type const Promote = tryPromote(RetType, N.type);
+                        if (Promote == RetType) {
+                            print_error(N.loc, "The variable is a "+N.type+" but tried to declare it a "+Promote);
                         } else {
-                            warnImplicitConversion(retType, n.type, locationOf(*n.info));
+                            warnImplicitConversion(RetType, N.type, locationOf(*N.info));
                         }
-                        n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
+                        N.info = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = RetType, .info = N.info, .loc = locationOf(*N.info)});
                     }
                 }
             },
-            [this](VariableAccessNode& n) {
-                SymboleInfo found{Type{.kind = Type::Kind::INT32}, 0};
-                bool resolved = false;
-                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    const auto scoped = it->find(n.name);
-                    if (scoped != it->end()) {
-                        found = scoped->second;
-                        resolved = true;
+            [this](VariableAccessNode& N) -> void {
+                SymboleInfo Found{.type=Type{.kind = Type::Kind::INT32}, .stackOffset=0};
+                bool Resolved = false;
+                for (const auto & It : std::views::reverse(scopeStack)) {
+                    const auto Scoped = It.find(N.name);
+                    if (Scoped != It.end()) {
+                        Found = Scoped->second;
+                        Resolved = true;
                         break;
                     }
                 }
-                if (!resolved) {
-                    const auto global = globalSymbolTable.find(n.name);
-                    if (global != globalSymbolTable.end()) {
-                        found = global->second;
-                        resolved = true;
+                if (!Resolved) {
+                    const auto Global = globalSymbolTable.find(N.name);
+                    if (Global != globalSymbolTable.end()) {
+                        Found = Global->second;
+                        Resolved = true;
                     }
                 }
-                if (!resolved)
-                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+                if (!Resolved) {
+                    print_error(N.loc, "Variable "+N.name+" not declared inside this scope");
+}
 
-                n.info = found;
-                n.precision = found.type;
-                if (n.derefLevel > n.precision.pointerLevel) {
-                    print_error(n.loc, "Cannot dereference "+type_to_str(found.type)+" "+std::to_string(n.derefLevel)+" time(s)");
-                    n.precision.pointerLevel = 0;
+                N.info = Found;
+                N.precision = Found.type;
+                if (N.derefLevel > N.precision.pointerLevel) {
+                    print_error(N.loc, "Cannot dereference "+type_to_str(Found.type)+" "+std::to_string(N.derefLevel)+" time(s)");
+                    N.precision.pointerLevel = 0;
                 }
                 else {
-                    n.precision.pointerLevel -= n.derefLevel;
+                    N.precision.pointerLevel -= N.derefLevel;
                 }
             },
-            [this](ArrayAccessNode& n) {
-                SymboleInfo found{Type{.kind = Type::Kind::INT32}, 0};
-                bool resolved = false;
-                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    const auto scoped = it->find(n.name);
-                    if (scoped != it->end()) {
-                        found = scoped->second;
-                        resolved = true;
+            [this](ArrayAccessNode& N) -> void {
+                SymboleInfo Found{.type=Type{.kind = Type::Kind::INT32}, .stackOffset=0};
+                bool Resolved = false;
+                for (const auto & It : std::views::reverse(scopeStack)) {
+                    const auto Scoped = It.find(N.name);
+                    if (Scoped != It.end()) {
+                        Found = Scoped->second;
+                        Resolved = true;
                         break;
                     }
                 }
-                if (!resolved) {
-                    const auto global = globalSymbolTable.find(n.name);
-                    if (global != globalSymbolTable.end()) {
-                        found = global->second;
-                        resolved = true;
+                if (!Resolved) {
+                    const auto Global = globalSymbolTable.find(N.name);
+                    if (Global != globalSymbolTable.end()) {
+                        Found = Global->second;
+                        Resolved = true;
                     }
                 }
-                if (!resolved)
-                    print_error(n.loc, "Variable "+n.name+" not declared inside this scope");
+                if (!Resolved) {
+                    print_error(N.loc, "Variable "+N.name+" not declared inside this scope");
+}
 
-                n.info = found;
-                n.precision = found.type;
-                if (found.length == 0)
-                    print_error(n.loc, "Variable "+n.name+" is not an array");
+                N.info = Found;
+                N.precision = Found.type;
+                if (Found.length == 0) {
+                    print_error(N.loc, "Variable "+N.name+" is not an array");
+}
 
-                codeSemanticAnalyses(*n.index);
-                Type indexType = type_precision(*n.index);
-                if (indexType.pointerLevel > 0 || !isIntegerKind(indexType.kind))
-                    print_error(locationOf(*n.index), "Array index must be an integer");
+                codeSemanticAnalyses(*N.index);
+                Type const IndexType = type_precision(*N.index);
+                if (IndexType.pointerLevel > 0 || !isIntegerKind(IndexType.kind)) {
+                    print_error(locationOf(*N.index), "Array index must be an integer");
+}
             },
-            [this](UnaryOpNode& n) {
-                codeSemanticAnalyses(*n.operand);
-                if (n.op == TokenType::EXCLAMATION) {
-                    Type typePrecision = type_precision(*n.operand);
-                    if (type_precision(*n.operand) != Type{.kind = Type::Kind::INT32}) {
-                        Type promote = tryPromote(typePrecision, Type{.kind = Type::Kind::INT32});
-                        if (promote == typePrecision)
-                            print_error(n.loc, "Can't use a ! other then for boolean expression");
-                        n.operand = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = typePrecision, .info = n.operand, .loc = locationOf(*n.operand)});
+            [this](UnaryOpNode& N) -> void {
+                codeSemanticAnalyses(*N.operand);
+                if (N.op == TokenType::EXCLAMATION) {
+                    Type const TypePrecision = type_precision(*N.operand);
+                    if (type_precision(*N.operand) != Type{.kind = Type::Kind::INT32}) {
+                        Type const Promote = tryPromote(TypePrecision, Type{.kind = Type::Kind::INT32});
+                        if (Promote == TypePrecision) {
+                            print_error(N.loc, "Can't use a ! other then for boolean expression");
+}
+                        N.operand = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = TypePrecision, .info = N.operand, .loc = locationOf(*N.operand)});
                     }
                 }
-                else
-                    n.precision = type_precision(*n.operand);
+                else { {
+                    N.precision = type_precision(*N.operand);
+}
+}
             },
-            [this](IfStmtNode& n) {
-                codeSemanticAnalyses(*n.condition);
-                Type condType = type_precision(*n.condition);
-                if (condType != Type{.kind = Type::Kind::INT32}) {
-                    Type promote = tryPromote(condType, Type{.kind = Type::Kind::INT32});
-                    if (promote == condType) {
-                        print_error(n.loc, "The value of the condition must be a boolean not a "+condType);
+            [this](IfStmtNode& N) -> void {
+                codeSemanticAnalyses(*N.condition);
+                Type const CondType = type_precision(*N.condition);
+                if (CondType != Type{.kind = Type::Kind::INT32}) {
+                    Type const Promote = tryPromote(CondType, Type{.kind = Type::Kind::INT32});
+                    if (Promote == CondType) {
+                        print_error(N.loc, "The value of the condition must be a boolean not a "+CondType);
                     }
-                    n.condition = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = condType, .info = n.condition, .loc = locationOf(*n.condition)});
+                    N.condition = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = CondType, .info = N.condition, .loc = locationOf(*N.condition)});
                 }
                 scopeStack.emplace_back();
-                codeSemanticAnalyses(*n.ifNode);
+                codeSemanticAnalyses(*N.ifNode);
                 scopeStack.pop_back();
-                if (n.elseNode != nullptr) {
+                if (N.elseNode != nullptr) {
                     scopeStack.emplace_back();
-                    codeSemanticAnalyses(*n.elseNode);
+                    codeSemanticAnalyses(*N.elseNode);
                     scopeStack.pop_back();
                 }
             },
-            [this](BlockStmtNode& n) {
+            [this](BlockStmtNode& N) -> void {
                 scopeStack.emplace_back();
-                for (ASTNode*& blockNode : n.codes) {
-                    codeSemanticAnalyses(*blockNode);
+                for (ASTNode*& BlockNode : N.codes) {
+                    codeSemanticAnalyses(*BlockNode);
                 }
                 scopeStack.pop_back();
             },
-            [this](FuncCallStmtNode& n) {
-                if (!functions.contains(n.name)) {
-                    print_error(n.loc, "Function "+n.name+" unknown");
+            [this](FuncCallStmtNode& N) -> void {
+                if (!functions.contains(N.name)) {
+                    print_error(N.loc, "Function "+N.name+" unknown");
                 }
-                FunctionInfo func = functions[n.name];
-                if (n.callParameters.size() != func.paramType.size()) {
-                    print_error(n.loc, "The function "+func.name+" only take "+std::to_string(func.paramType.size())+" arguments but "+std::to_string(n.callParameters.size())+" where given");
+                FunctionInfo Func = functions[N.name];
+                if (N.callParameters.size() != Func.paramType.size()) {
+                    print_error(N.loc, "The function "+Func.name+" only take "+std::to_string(Func.paramType.size())+" arguments but "+std::to_string(N.callParameters.size())+" where given");
                 }
-                n.retType = func.retType;
-                for (unsigned int i = 0; i < func.paramType.size() && i < n.callParameters.size(); ++i) {
-                    codeSemanticAnalyses(*n.callParameters[i]);
-                    Type& type = func.paramType[i];
-                    applyExpectedType(*n.callParameters[i], type);
-                    const ASTNode* param = n.callParameters[i];
-                    Type paramType = type_precision(*param);
-                    if (type != paramType) {
-                        Type promote = tryPromote(paramType, type);
-                        if (promote == paramType) {
-                            print_error(locationOf(*param), "Expected argument type "+type+" but received a "+promote+" for parameter "+std::to_string(i));
+                N.retType = Func.retType;
+                for (unsigned int I = 0; I < Func.paramType.size() && I < N.callParameters.size(); ++I) {
+                    codeSemanticAnalyses(*N.callParameters[I]);
+                    Type const& Type = Func.paramType[I];
+                    applyExpectedType(*N.callParameters[I], Type);
+                    const ASTNode* Param = N.callParameters[I];
+                    const struct Type ParamType = type_precision(*Param);
+                    if (Type != ParamType) {
+                        const struct Type Promote = tryPromote(Type, ParamType);
+                        if (Promote == ParamType) {
+                            print_error(locationOf(*Param), "Expected argument type "+Type+" but received a "+Promote+" for parameter "+std::to_string(I));
                         } else {
-                            warnImplicitConversion(paramType, type, locationOf(*param));
+                            warnImplicitConversion(ParamType, Type, locationOf(*Param));
                         }
-                        n.callParameters[i] = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = paramType, .info = n.callParameters[i], .loc = locationOf(*n.callParameters[i])});
+                        N.callParameters[I] = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = ParamType, .info = N.callParameters[I], .loc = locationOf(*N.callParameters[I])});
                     } 
                 }
-                n.id = func.id;
+                N.id = Func.id;
             },
-            [this](VariableModNode& n) {
-                codeSemanticAnalyses(*n.variable);
-                SymboleInfo var = resolveVariable(*n.variable);
-                codeSemanticAnalyses(*n.info);
-                applyExpectedType(*n.info, var.type);
-                Type retType = type_precision(*n.info);
-                if (retType != var.type) {
-                    Type promote = tryPromote(retType, var.type);
-                    if (promote == retType) {
-                        print_error(n.loc, "The variable is a "+var.type+" but tryed to asigne a "+promote+" to it");
+            [this](VariableModNode& N) -> void {
+                codeSemanticAnalyses(*N.variable);
+                SymboleInfo const Var = resolveVariable(*N.variable);
+                codeSemanticAnalyses(*N.info);
+                applyExpectedType(*N.info, Var.type);
+                Type const RetType = type_precision(*N.info);
+                if (RetType != Var.type) {
+                    Type const Promote = tryPromote(RetType, Var.type);
+                    if (Promote == RetType) {
+                        print_error(N.loc, "The variable is a "+Var.type+" but tryed to asigne a "+Promote+" to it");
                     } else {
-                        warnImplicitConversion(retType, var.type, locationOf(*n.info));
+                        warnImplicitConversion(RetType, Var.type, locationOf(*N.info));
                     }
-                    n.info = arena.allocate<ASTNode>(PromotionNode{.topromote = promote, .was = retType, .info = n.info, .loc = locationOf(*n.info)});
+                    N.info = Arena.allocate<ASTNode>(PromotionNode{.topromote = Promote, .was = RetType, .info = N.info, .loc = locationOf(*N.info)});
                 }
-                n.precision = var.type;
+                N.precision = Var.type;
             },
-            [this](readAddrNode& n) {
-                codeSemanticAnalyses(*n.addr);
-                Type addrType = type_precision(*n.addr);
-                if (addrType != Type{.kind = Type::Kind::VADDR} && addrType != Type{.kind = Type::Kind::PADDR}) {
-                    print_error(n.loc, "The read function can only take an addresse and not a "+addrType);
-                }
-            },
-            [this](writeAddrNode& n) {
-                codeSemanticAnalyses(*n.addr);
-                codeSemanticAnalyses(*n.value);
-                Type addrType = type_precision(*n.addr);
-                if (addrType != Type{.kind = Type::Kind::VADDR} && addrType != Type{.kind = Type::Kind::PADDR}) {
-                    print_error(n.loc, "The read function can only take an addresse and not a "+addrType);
+            [this](readAddrNode& N) -> void {
+                codeSemanticAnalyses(*N.addr);
+                Type const AddrType = type_precision(*N.addr);
+                if (AddrType != Type{.kind = Type::Kind::VADDR} && AddrType != Type{.kind = Type::Kind::PADDR}) {
+                    print_error(N.loc, "The read function can only take an addresse and not a "+AddrType);
                 }
             },
-            [this](EnumAccessNode& n) {
-                std::string name = n.enumName+"::"+n.enumMember;
-                if (!globalEnumRegistry.contains(name)) {
-                    print_error(n.loc, "unknown enum member "+name);
+            [this](writeAddrNode& N) -> void {
+                codeSemanticAnalyses(*N.addr);
+                codeSemanticAnalyses(*N.value);
+                Type const AddrType = type_precision(*N.addr);
+                if (AddrType != Type{.kind = Type::Kind::VADDR} && AddrType != Type{.kind = Type::Kind::PADDR}) {
+                    print_error(N.loc, "The read function can only take an addresse and not a "+AddrType);
                 }
             },
-            [this](StructAccessNode& n) {
-                codeSemanticAnalyses(*n.firstPart);
-                Type base = type_precision(*n.firstPart);
-                if (base.pointerLevel > 0) {
-                    print_error(n.loc, "Struct pointer "+type_to_str(base)+" must be dereferenced before accessing "+n.fieldName);
+            [this](EnumAccessNode& N) -> void {
+                std::string const Name = N.enumName+"::"+N.enumMember;
+                if (!globalEnumRegistry.contains(Name)) {
+                    print_error(N.loc, "unknown enum member "+Name);
                 }
-                n.baseType = base;
-                const StructTypeInfo& info = globalStructRegistery[base.name];
-                auto it = std::find(
-                    info.fields.begin(),
-                    info.fields.end(),
-                    StructField{n.fieldName}
+            },
+            [this](StructAccessNode& N) -> void {
+                codeSemanticAnalyses(*N.firstPart);
+                Type const Base = type_precision(*N.firstPart);
+                if (Base.pointerLevel > 0) {
+                    print_error(N.loc, "Struct pointer "+type_to_str(Base)+" must be dereferenced before accessing "+N.fieldName);
+                }
+                N.baseType = Base;
+                const StructTypeInfo& Info = globalStructRegistery[Base.name];
+                auto const It = std::ranges::find(
+                    Info.fields,
+                    StructField{.name=N.fieldName}
                 );
-                if (it == info.fields.end()) {
-                    print_error(n.loc, "Struct "+base.name+" doesn't have "+n.fieldName+" as a field");
+                if (It == Info.fields.end()) {
+                    print_error(N.loc, "Struct "+Base.name+" doesn't have "+N.fieldName+" as a field");
                 }
-                n.info = *it;
-                n.finalType = it->type;
+                N.info = *It;
+                N.finalType = It->type;
             },
-            [this](StructDeclNode& n) {
-                print_error(n.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
+            [this](StructDeclNode& N) -> void {
+                print_error(N.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
             },
-            [this](EnumDeclNode& n) {
-                print_error(n.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
+            [this](EnumDeclNode& N) -> void {
+                print_error(N.loc, "Can't declare an enum inside a function"); // will maybe be changed later though probably not
             },
-            [this](asmNode& n) {
-                std::unordered_set<std::string> clobberSet(n.clobbers.begin(), n.clobbers.end());
-                std::unordered_set<std::string> warnedRegs;
-                std::unordered_set<std::string> erroredRegs;
+            [this](asmNode& N) -> void {
+                std::unordered_set<std::string> const ClobberSet(N.clobbers.begin(), N.clobbers.end());
+                std::unordered_set<std::string> WarnedRegs;
+                std::unordered_set<std::string> ErroredRegs;
 
-                auto isSpecialReg = [](const std::string& r) {
-                    static const std::unordered_set<std::string> kSpecial = {
+                auto const IsSpecialReg = [](const std::string& R) -> bool {
+                    static const std::unordered_set<std::string> KSpecial = {
                         "cr0","cr2","cr3","cr4","cr8",
                         "dr0","dr1","dr2","dr3","dr6","dr7",
                         "gdtr","idtr","ldtr","tr","rflags","eflags","flags",
-                        "cs","ds","es","fs","gs","ss"
+                        "cs","ds","es","fs","gs","ss",
                     };
-                    return kSpecial.count(r) > 0;
+                    return KSpecial.contains(R);
                 };
 
-                for (auto& inst : n.instructions) {
-                    for (auto& op : inst.operands) {
-                        if (op.kind == AsmOperand::Kind::Var) {
-                            bool found = false;
-                            for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                                if (it->contains(op.varName)) {
-                                    op.varInfo = it->at(op.varName);
-                                    found = true;
+                for (auto& Inst : N.instructions) {
+                    for (auto&[Kind, Text, VarName, VarInfo] : Inst.operands) {
+                        if (Kind == AsmOperand::Kind::Var) {
+                            bool Found = false;
+                            for (auto & It : std::views::reverse(scopeStack)) {
+                                if (It.contains(VarName)) {
+                                    VarInfo = It.at(VarName);
+                                    Found = true;
                                     break;
                                 }
                             }
-                            if (!found && globalSymbolTable.contains(op.varName)) {
-                                op.varInfo = globalSymbolTable.at(op.varName);
-                                found = true;
+                            if (!Found && globalSymbolTable.contains(VarName)) {
+                                VarInfo = globalSymbolTable.at(VarName);
+                                Found = true;
                             }
-                            if (!found) {
-                                print_error(n.loc, "Variable " + op.varName + " not declared inside this scope");
+                            if (!Found) {
+                                print_error(N.loc, "Variable " + VarName + " not declared inside this scope");
                             } else {
-                                bool already = false;
-                                for (const auto& [name, _] : n.usedVars) {
-                                    if (name == op.varName) { already = true; break; }
+                                bool Already = false;
+                                for (const auto& [Name, _] : N.usedVars) {
+                                    if (Name == VarName) { Already = true; break; }
                                 }
-                                if (!already) {
-                                    n.usedVars.emplace_back(op.varName, op.varInfo);
+                                if (!Already) {
+                                    N.usedVars.emplace_back(VarName, VarInfo);
                                 }
                             }
-                        } else if (op.kind == AsmOperand::Kind::Reg) {
-                            if (clobberSet.count(op.text) == 0) {
-                                if (isSpecialReg(op.text)) {
-                                    if (erroredRegs.insert(op.text).second) {
-                                        print_error(n.loc, "Special/control register '" + op.text + "' used in asm block must be listed in clobber list (...)");
+                        } else if ((Kind == AsmOperand::Kind::Reg) && (!ClobberSet.contains(Text)))
+                            {
+                                if (IsSpecialReg(Text)) {
+                                    if (ErroredRegs.insert(Text).second) {
+                                        print_error(N.loc, "Special/control register '" + Text + "' used in asm block must be listed in clobber list (...)");
                                     }
                                 } else {
-                                    if (warnedRegs.insert(op.text).second) {
-                                        print_warning(n.loc, "Register '" + op.text + "' used in asm block is not listed in clobber list (...)");
+                                    if (WarnedRegs.insert(Text).second) {
+                                        print_warning(N.loc, "Register '" + Text + "' used in asm block is not listed in clobber list (...)");
                                     }
                                 }
                             }
-                        }
+                        
                     }
                 }
             },
-            [this](PromotionNode& n) {
-                codeSemanticAnalyses(*n.info);
+            [this](PromotionNode& N) -> void {
+                codeSemanticAnalyses(*N.info);
             },
-            [this](FuncStmtNode& n) {
-                print_error(n.loc, "Function declaration impossible inside another function");
+            [this](FuncStmtNode& N) -> void {
+                print_error(N.loc, "Function declaration impossible inside another function");
             },
-            [this](LoopNode& n) {
+            [this](LoopNode& N) -> void {
                 scopeStack.emplace_back();
-                if (n.initField != nullptr)
-                    codeSemanticAnalyses(*n.initField);
-                if (n.condition != nullptr)
-                    codeSemanticAnalyses(*n.condition);
-                if (n.body != nullptr)
-                    codeSemanticAnalyses(*n.body);
-                if (n.EndLoopLine != nullptr)
-                    codeSemanticAnalyses(*n.EndLoopLine);
+                if (N.initField != nullptr) {
+                    codeSemanticAnalyses(*N.initField);
+}
+                if (N.condition != nullptr) {
+                    codeSemanticAnalyses(*N.condition);
+}
+                if (N.body != nullptr) {
+                    codeSemanticAnalyses(*N.body);
+}
+                if (N.EndLoopLine != nullptr) {
+                    codeSemanticAnalyses(*N.EndLoopLine);
+}
                 scopeStack.pop_back();
-            }
-        }, node);
+            },
+        }, Node);
     }
 
-    SymboleInfo Semantic::resolveVariable(const ASTNode& n) {
-        return std::visit(overloads {
-            [&](const VariableAccessNode& n) {
-                SymboleInfo info{Type{Type::Kind::INT32}, 0};
-                bool resolved = false;
-                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    const auto found = it->find(n.name);
-                    if (found != it->end()) {
-                        info = found->second;
-                        resolved = true;
+    auto Semantic::resolveVariable(const ASTNode& N) -> SymboleInfo {
+        return std::visit(Overloads {
+            [&](const VariableAccessNode& N) -> SymboleInfo {
+                SymboleInfo Info{.type=Type{.kind=Type::Kind::INT32}, .stackOffset=0};
+                bool Resolved = false;
+                for (auto & It : std::views::reverse(scopeStack)) {
+                    const auto Found = It.find(N.name);
+                    if (Found != It.end()) {
+                        Info = Found->second;
+                        Resolved = true;
                         break;
                     }
                 }
-                if (!resolved) {
-                    const auto global = globalSymbolTable.find(n.name);
-                    if (global != globalSymbolTable.end()) {
-                        info = global->second;
-                        resolved = true;
+                if (!Resolved) {
+                    const auto Global = globalSymbolTable.find(N.name);
+                    if (Global != globalSymbolTable.end()) {
+                        Info = Global->second;
+                        Resolved = true;
                     }
                 }
-                if (!resolved)
-                    return info;
+                if (!Resolved) {
+                    return Info;
+}
 
-                if (n.derefLevel <= info.type.pointerLevel)
-                    info.type.pointerLevel -= n.derefLevel;
-                else
-                    info.type.pointerLevel = 0;
-                return info;
+                if (N.derefLevel <= Info.type.pointerLevel) {
+                    Info.type.pointerLevel -= N.derefLevel;
+                } else {
+                    Info.type.pointerLevel = 0;
+}
+                return Info;
             },
-            [&](const ArrayAccessNode& n) {
-                if (!n.info.name.empty())
-                    return n.info;
+            [&](const ArrayAccessNode& N) -> SymboleInfo {
+                if (!N.info.name.empty()) {
+                    return N.info;
+}
 
-                SymboleInfo info{Type{Type::Kind::INT32}, 0};
-                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    const auto found = it->find(n.name);
-                    if (found != it->end())
-                        return found->second;
+                SymboleInfo Info{.type=Type{.kind=Type::Kind::INT32}, .stackOffset=0};
+                for (auto & It : std::views::reverse(scopeStack)) {
+                    const auto Found = It.find(N.name);
+                    if (Found != It.end()) {
+                        return Found->second;
+}
                 }
-                const auto global = globalSymbolTable.find(n.name);
-                if (global != globalSymbolTable.end())
-                    return global->second;
-                return info;
+                const auto Global = globalSymbolTable.find(N.name);
+                if (Global != globalSymbolTable.end()) {
+                    return Global->second;
+}
+                return Info;
             },
-            [&](const StructAccessNode& n) {
-                SymboleInfo base = resolveVariable(*n.firstPart);
-                if (base.type.pointerLevel > 0) {
-                    print_error(n.loc, "Struct pointer "+type_to_str(base.type)+" must be dereferenced before assigning "+n.fieldName);
+            [&](const StructAccessNode& N) -> SymboleInfo {
+                SymboleInfo const Base = resolveVariable(*N.firstPart);
+                if (Base.type.pointerLevel > 0) {
+                    print_error(N.loc, "Struct pointer "+type_to_str(Base.type)+" must be dereferenced before assigning "+N.fieldName);
                 }
 
-                StructTypeInfo& info = globalStructRegistery.at(base.type.name);
+                StructTypeInfo& Info = globalStructRegistery.at(Base.type.name);
 
-                auto& field = *std::find(info.fields.begin(), info.fields.end(), StructField{n.fieldName});
+                auto const& Field = *std::ranges::find(Info.fields, StructField{.name=N.fieldName});
 
                 return SymboleInfo{
-                    field.type,
-                    0
+                    .type=Field.type,
+                    .stackOffset=0,
                 };
             },
-            [&](const auto& n) {
-                print_error(n.loc, "Expression is not assignable");
-                return SymboleInfo{Type{Type::Kind::INT32}, 0};
-            }
-        }, n);
+            [&](const auto& N) -> auto {
+                print_error(N.loc, "Expression is not assignable");
+                return SymboleInfo{.type=Type{.kind=Type::Kind::INT32}, .stackOffset=0};
+            },
+        }, N);
     }
 
-    Type Semantic::type_precision(const ASTNode& node) {
-        return std::visit(overloads {
-            [this](const IntAST& n) {return n.precision;},
-            [this](const FloatAST& n) {return n.precision;},
-            [this](const VariableAccessNode& n) {
-                Type type = Type{.kind = Type::Kind::INT32};
-                for (auto it = scopeStack.rbegin(); it != scopeStack.rend(); ++it) {
-                    if (it->contains(n.name)) {
-                        type = it->at(n.name).type;
+    auto Semantic::type_precision(const ASTNode& Node) -> Type {
+        return std::visit(Overloads {
+            [this](const IntAST& N) -> Type {return N.precision;},
+            [this](const FloatAST& N) -> Type {return N.precision;},
+            [this](const VariableAccessNode& N) -> Type {
+                Type VarType = Type{.kind = Type::Kind::INT32};
+                for (auto & Map : std::views::reverse(scopeStack)) {
+                    if (Map.contains(N.name)) {
+                        VarType = Map.at(N.name).type;
                         break;
                     }
                 }
-                if (type.kind == Type::Kind::INT32 && type.pointerLevel == 0 &&
-                    !n.info.name.empty()) {
-                    type = n.info.type;
+                if (VarType.kind == Type::Kind::INT32 && VarType.pointerLevel == 0 &&
+                    !N.info.name.empty()) {
+                    VarType = N.info.type;
                 }
-                if (n.derefLevel <= type.pointerLevel)
-                    type.pointerLevel -= n.derefLevel;
-                else
-                    type.pointerLevel = 0;
-                return type;
+                if (N.derefLevel <= VarType.pointerLevel) {
+                    VarType.pointerLevel -= N.derefLevel;
+                } else {
+                    VarType.pointerLevel = 0;
+}
+                return VarType;
             },
-            [this](const ArrayAccessNode& n) {return n.precision;},
-            [this](const BinaryOpNode& n) {return resolve_type(type_precision(*n.left), type_precision(*n.right));},
-            [this](const UnaryOpNode& n) {return type_precision(*n.operand);},
-            [this](const FuncCallStmtNode& n) {return functions.at(n.name).retType;},
-            [this](const readAddrNode& n ) {
-                if (n.quantity == 64) return Type{.kind = Type::Kind::UINT64};
-                if (n.quantity == 32) return Type{.kind = Type::Kind::UINT32};
-                if (n.quantity == 16) return Type{.kind = Type::Kind::UINT32}; // will change
-                else return Type{.kind = Type::Kind::UINT32}; // will change
+            [this](const ArrayAccessNode& N) -> Type {return N.precision;},
+            [this](const BinaryOpNode& N) -> Type {return resolve_type(type_precision(*N.left), type_precision(*N.right));},
+            [this](const UnaryOpNode& N) -> Type {return type_precision(*N.operand);},
+            [this](const FuncCallStmtNode& N) -> Type {return functions.at(N.name).retType;},
+            [this](const readAddrNode& N ) -> Type {
+                if (N.quantity == 64) { return Type{.kind = Type::Kind::UINT64};
+}
+                if (N.quantity == 32) { return Type{.kind = Type::Kind::UINT32};
+}
+                if (N.quantity == 16) { return Type{.kind = Type::Kind::UINT32}; // will change
+                } return Type{.kind = Type::Kind::UINT32}; // will change
             },
-            [this](const EnumAccessNode& n) {
-                return globalEnumRegistry[n.enumName+"::"+n.enumMember].backing_type;
+            [this](const EnumAccessNode& N) -> Type {
+                return globalEnumRegistry[N.enumName+"::"+N.enumMember].backing_type;
             },
-            [this](const StructAccessNode& n) {
-                Type base = type_precision(*n.firstPart);
-                StructTypeInfo info = globalStructRegistery[base.name];
-                return std::find(info.fields.begin(), info.fields.end(), StructField{n.fieldName})->type;
+            [this](const StructAccessNode& N) -> Type {
+                Type const Base = type_precision(*N.firstPart);
+                StructTypeInfo Info = globalStructRegistery[Base.name];
+                return std::ranges::find(Info.fields, StructField{.name=N.fieldName})->type;
             },
-            [this](const PromotionNode& n) {
-                return n.topromote;
+            [this](const PromotionNode& N) -> Type {
+                return N.topromote;
             },
-            [this](const auto& n) {print_error(n.loc, "Uh?"); return Type{.kind = Type::Kind::INT32};}
-        }, node);
+            [this](const auto& N) -> auto {print_error(N.loc, "Uh?"); return Type{.kind = Type::Kind::INT32};},
+        }, Node);
     }
 
-    Type Semantic::resolve_type(const Type left, const Type right) {
-        if (left == right) return left;
-        if (left.pointerLevel > 0 || right.pointerLevel > 0)
-            return left.pointerLevel > 0 ? left : right;
-        if (left == Type{.kind = Type::Kind::FLOAT64} || right == Type{.kind = Type::Kind::FLOAT64}) return Type{.kind = Type::Kind::FLOAT64}; 
-        if (left == Type{.kind = Type::Kind::FLOAT32} || right == Type{.kind = Type::Kind::FLOAT32}) return Type{.kind = Type::Kind::FLOAT32}; 
-        if (left == Type{.kind = Type::Kind::VADDR} || right == Type{.kind = Type::Kind::VADDR}) return Type{.kind = Type::Kind::VADDR};
-        if (left == Type{.kind = Type::Kind::PADDR} || right == Type{.kind = Type::Kind::PADDR}) return Type{.kind = Type::Kind::PADDR};
-        if (left == Type{.kind = Type::Kind::UINT64} || right == Type{.kind = Type::Kind::UINT64}) return Type{.kind = Type::Kind::UINT64}; 
-        if (left == Type{.kind = Type::Kind::INT64} || right == Type{.kind = Type::Kind::INT64}) return Type{.kind = Type::Kind::INT64}; 
-        if (left == Type{.kind = Type::Kind::UINT32} || right == Type{.kind = Type::Kind::UINT32}) return Type{.kind = Type::Kind::UINT32}; 
+    auto Semantic::resolve_type(const Type& Left, const Type& Right) -> Type {
+        if (Left == Right) { return Left;
+}
+        if (Left.pointerLevel > 0 || Right.pointerLevel > 0) {
+            return Left.pointerLevel > 0 ? Left : Right;
+}
+        if (Left == Type{.kind = Type::Kind::FLOAT64} || Right == Type{.kind = Type::Kind::FLOAT64}) { return Type{.kind = Type::Kind::FLOAT64}; 
+}
+        if (Left == Type{.kind = Type::Kind::FLOAT32} || Right == Type{.kind = Type::Kind::FLOAT32}) { return Type{.kind = Type::Kind::FLOAT32}; 
+}
+        if (Left == Type{.kind = Type::Kind::VADDR} || Right == Type{.kind = Type::Kind::VADDR}) { return Type{.kind = Type::Kind::VADDR};
+}
+        if (Left == Type{.kind = Type::Kind::PADDR} || Right == Type{.kind = Type::Kind::PADDR}) { return Type{.kind = Type::Kind::PADDR};
+}
+        if (Left == Type{.kind = Type::Kind::UINT64} || Right == Type{.kind = Type::Kind::UINT64}) { return Type{.kind = Type::Kind::UINT64}; 
+}
+        if (Left == Type{.kind = Type::Kind::INT64} || Right == Type{.kind = Type::Kind::INT64}) { return Type{.kind = Type::Kind::INT64}; 
+}
+        if (Left == Type{.kind = Type::Kind::UINT32} || Right == Type{.kind = Type::Kind::UINT32}) { return Type{.kind = Type::Kind::UINT32}; 
+}
         return Type{.kind = Type::Kind::INT32};
     }
 
-    Type Semantic::tryPromote(const Type currentType, const Type promoteTo) {
-        if (currentType == promoteTo)
-            return promoteTo;
-        if (currentType.pointerLevel > 0 || promoteTo.pointerLevel > 0)
-            return currentType;
-        if (resolve_type(currentType, promoteTo) == promoteTo)
-            return promoteTo;
-        int currentSize = static_cast<int>(typeSizeOf(currentType));
-        int targetSize = static_cast<int>(typeSizeOf(promoteTo));
-        if (currentType.kind == Type::Kind::ENUM) {
-            currentSize = static_cast<int>(typeSize[globalEnumRegistry[currentType.name].backing_type.kind]);
+    auto Semantic::tryPromote(const Type& CurrentType, const Type& PromoteTo) -> Type {
+        if (CurrentType == PromoteTo) {
+            return PromoteTo;
+}
+        if (CurrentType.pointerLevel > 0 || PromoteTo.pointerLevel > 0) {
+            return CurrentType;
+}
+        if (resolve_type(CurrentType, PromoteTo) == PromoteTo) {
+            return PromoteTo;
+}
+        int CurrentSize = static_cast<int>(typeSizeOf(CurrentType));
+        int TargetSize = static_cast<int>(typeSizeOf(PromoteTo));
+        if (CurrentType.kind == Type::Kind::ENUM) {
+            CurrentSize = static_cast<int>(TypeSize.at(globalEnumRegistry[CurrentType.name].backing_type.kind));
         }
-        if (promoteTo.kind == Type::Kind::ENUM) {
-            targetSize = static_cast<int>(typeSize[globalEnumRegistry[promoteTo.name].backing_type.kind]);
+        if (PromoteTo.kind == Type::Kind::ENUM) {
+            TargetSize = static_cast<int>(TypeSize.at(globalEnumRegistry[PromoteTo.name].backing_type.kind));
         }
-        if (targetSize > currentSize) 
-            return promoteTo; 
-        if (currentSize == targetSize) 
-            return promoteTo;
-        return currentType;
+        if (TargetSize > CurrentSize) { 
+            return PromoteTo; 
+}
+        if (CurrentSize == TargetSize) { 
+            return PromoteTo;
+}
+        return CurrentType;
     }
 
-    bool Semantic::isLossyConversion(const Type& from, const Type& to) const {
-        if (from == to) {
+    auto Semantic::isLossyConversion(const Type& From, const Type& To) const -> bool {
+        if (From == To) {
             return false;
         }
-        if (from.pointerLevel > 0 || to.pointerLevel > 0) {
+        if (From.pointerLevel > 0 || To.pointerLevel > 0) {
             return true;
         }
 
-        Type source = from;
-        Type target = to;
-        if (source.kind == Type::Kind::ENUM) {
-            auto it = globalEnumRegistry.find(source.name);
-            if (it == globalEnumRegistry.end()) {
+        Type Source = From;
+        Type Target = To;
+        if (Source.kind == Type::Kind::ENUM) {
+            auto const It = globalEnumRegistry.find(Source.name);
+            if (It == globalEnumRegistry.end()) {
                 return false;
             }
-            source = it->second.backing_type;
+            Source = It->second.backing_type;
         }
-        if (target.kind == Type::Kind::ENUM) {
-            auto it = globalEnumRegistry.find(target.name);
-            if (it == globalEnumRegistry.end()) {
+        if (Target.kind == Type::Kind::ENUM) {
+            auto const It = globalEnumRegistry.find(Target.name);
+            if (It == globalEnumRegistry.end()) {
                 return false;
             }
-            target = it->second.backing_type;
+            Target = It->second.backing_type;
         }
 
-        auto sourceSize = typeSize.find(source.kind);
-        auto targetSize = typeSize.find(target.kind);
-        if (sourceSize == typeSize.end() || targetSize == typeSize.end()) {
+        auto const SourceSize = TypeSize.find(Source.kind);
+        auto const TargetSize = TypeSize.find(Target.kind);
+        if (SourceSize == TypeSize.end() || TargetSize == TypeSize.end()) {
             return false;
         }
 
-        const int sourceBytes = static_cast<int>(sourceSize->second);
-        const int targetBytes = static_cast<int>(targetSize->second);
-        if (sourceBytes <= 0 || targetBytes <= 0) {
+        const int SourceBytes = static_cast<int>(SourceSize->second);
+        const int TargetBytes = static_cast<int>(TargetSize->second);
+        if (SourceBytes <= 0 || TargetBytes <= 0) {
             return false;
         }
 
-        const bool sourceFloat = source.kind == Type::Kind::FLOAT32 || source.kind == Type::Kind::FLOAT64;
-        const bool targetFloat = target.kind == Type::Kind::FLOAT32 || target.kind == Type::Kind::FLOAT64;
-        if (sourceFloat != targetFloat) {
+        const bool SourceFloat = Source.kind == Type::Kind::FLOAT32 || Source.kind == Type::Kind::FLOAT64;
+        const bool TargetFloat = Target.kind == Type::Kind::FLOAT32 || Target.kind == Type::Kind::FLOAT64;
+        if (SourceFloat != TargetFloat) {
             return true;
         }
 
-        if (!sourceFloat) {
-            const auto isSigned = [](Type::Kind kind) {
-                return kind == Type::Kind::INT8 || kind == Type::Kind::INT16 ||
-                       kind == Type::Kind::INT32 || kind == Type::Kind::INT64;
+        if (!SourceFloat) {
+            const auto IsSigned = [](Type::Kind Kind) -> bool {
+                return Kind == Type::Kind::INT8 || Kind == Type::Kind::INT16 ||
+                       Kind == Type::Kind::INT32 || Kind == Type::Kind::INT64;
             };
-            const auto isUnsigned = [](Type::Kind kind) {
-                return kind == Type::Kind::UINT8 || kind == Type::Kind::UINT16 ||
-                       kind == Type::Kind::UINT32 || kind == Type::Kind::UINT64;
+            const auto IsUnsigned = [](Type::Kind Kind) -> bool {
+                return Kind == Type::Kind::UINT8 || Kind == Type::Kind::UINT16 ||
+                       Kind == Type::Kind::UINT32 || Kind == Type::Kind::UINT64;
             };
-            if ((isSigned(source.kind) && isUnsigned(target.kind)) ||
-                (isUnsigned(source.kind) && isSigned(target.kind))) {
+            if ((IsSigned(Source.kind) && IsUnsigned(Target.kind)) ||
+                (IsUnsigned(Source.kind) && IsSigned(Target.kind))) {
                 return true;
             }
         }
 
-        return targetBytes < sourceBytes;
+        return TargetBytes < SourceBytes;
     }
 
-    void Semantic::warnImplicitConversion(const Type& from, const Type& to, const SourceLocation& location) {
-        if (!isLossyConversion(from, to)) {
+    void Semantic::warnImplicitConversion(const Type& From, const Type& To, const SourceLocation& Location) {
+        if (!isLossyConversion(From, To)) {
             return;
         }
-        print_warning(location, "implicit conversion from " + type_to_str(from) + " to " + type_to_str(to) + " may lose information");
+        print_warning(Location, "implicit conversion from " + type_to_str(From) + " to " + type_to_str(To) + " may lose information");
     }
 
-    void Semantic::print_error(const SourceLocation& location, const std::string& msg) {
+    void Semantic::print_error(const SourceLocation& Location, const std::string& Msg) {
         if (diagnostics != nullptr) {
-            diagnostics->error(location, msg);
+            diagnostics->error(Location, Msg);
         } else {
-            std::cerr << "Error : " << msg << " (" << location.line << ":" << location.column << ")" << std::endl;
+            std::cerr << "Error : " << Msg << " (" << Location.line << ":" << Location.column << ")" << '\n';
         }
         ++errorNumber;
     }
 
-    void Semantic::print_warning(const SourceLocation& location, const std::string& msg) {
+    void Semantic::print_warning(const SourceLocation& Location, const std::string& Msg) {
         if (diagnostics != nullptr) {
-            diagnostics->warning(location, msg);
+            diagnostics->warning(Location, Msg);
         } else {
-            std::cerr << "Warning : " << msg << " (" << location.line << ":" << location.column << ")" << std::endl;
+            std::cerr << "Warning : " << Msg << " (" << Location.line << ":" << Location.column << ")" << '\n';
         }
         ++warningNumber;
     }

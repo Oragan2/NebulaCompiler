@@ -17,7 +17,7 @@ namespace nbuTest {
 
 inline std::vector<nbuFrontend::Token> lexSource(const std::string& source) {
     static std::atomic<int> counter{0};
-    auto tmpPath = std::filesystem::temp_directory_path() /
+    auto const tmpPath = std::filesystem::temp_directory_path() /
                    ("nbu_test_" + std::to_string(counter.fetch_add(1)) + ".ne");
     {
         std::ofstream ofs(tmpPath);
@@ -31,7 +31,7 @@ inline std::vector<nbuFrontend::Token> lexSource(const std::string& source) {
 }
 
 inline std::vector<nbuFrontend::ASTNode> parseSource(const std::string& source) {
-    auto tokens = lexSource(source);
+    auto const tokens = lexSource(source);
     nbuFrontend::Parser parser(tokens);
     return parser.parse();
 }

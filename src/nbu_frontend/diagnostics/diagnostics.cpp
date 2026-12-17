@@ -6,6 +6,7 @@
 #include <sstream>
 #include <string>
 #include <unistd.h>
+#include <utility>
 
 namespace nbuFrontend {
     namespace {
@@ -15,85 +16,85 @@ namespace nbuFrontend {
         constexpr const char* CYAN = "\033[1;36m";
         constexpr const char* RESET = "\033[0m";
 
-        unsigned int digits(unsigned int value) {
-            unsigned int count = 1;
-            while (value >= 10) {
-                value /= 10;
-                ++count;
+        auto digits(unsigned int Value) -> unsigned int {
+            unsigned int Count = 1;
+            while (Value >= 10) {
+                Value /= 10;
+                ++Count;
             }
-            return count;
+            return Count;
         }
     }
 
-    DiagnosticEngine::DiagnosticEngine(std::string filename, std::string source)
-        : filename{std::move(filename)} {
-        std::istringstream stream(source);
-        std::string line;
-        while (std::getline(stream, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
+    DiagnosticEngine::DiagnosticEngine(std::string Filename, const std::string& Source)
+        : filename{std::move(Filename)} {
+        std::istringstream Stream(Source);
+        std::string Line;
+        while (std::getline(Stream, Line)) {
+            if (!Line.empty() && Line.back() == '\r') {
+                Line.pop_back();
             }
-            lines.push_back(line);
+            lines.push_back(Line);
         }
 
-        const char* noColor = std::getenv("NO_COLOR");
-        const char* term = std::getenv("TERM");
-        color = noColor == nullptr && (term == nullptr || std::string(term) != "dumb") &&
+        const char* NoColor = std::getenv("NO_COLOR"); // NOLINT(concurrency-mt-unsafe)
+        const char* Term = std::getenv("TERM"); // NOLINT(concurrency-mt-unsafe)
+        color = NoColor == nullptr && (Term == nullptr || std::string(Term) != "dumb") &&
                 isatty(STDERR_FILENO) != 0;
     }
 
-    std::string DiagnosticEngine::paint(const char* code, const std::string& text) const {
+    auto DiagnosticEngine::paint(const char* Code, const std::string& Text) const -> std::string {
         if (!color) {
-            return text;
+            return Text;
         }
-        return std::string(code) + text + RESET;
+        return std::string(Code) + Text + RESET;
     }
 
-    void DiagnosticEngine::error(const SourceLocation& location, const std::string& message) {
-        report(Level::ERROR, location, message);
+    void DiagnosticEngine::error(const SourceLocation& Location, const std::string& Message) {
+        report(Level::ERROR, Location, Message);
     }
 
-    void DiagnosticEngine::warning(const SourceLocation& location, const std::string& message) {
-        report(Level::WARNING, location, message);
+    void DiagnosticEngine::warning(const SourceLocation& Location, const std::string& Message) {
+        report(Level::WARNING, Location, Message);
     }
 
-    void DiagnosticEngine::report(Level level, const SourceLocation& location, const std::string& message) {
-        const bool isError = level == Level::ERROR;
-        if (isError) {
+    void DiagnosticEngine::report(Level Level, const SourceLocation& Location, const std::string& Message) {
+        const bool IsError = Level == Level::ERROR;
+        if (IsError) {
             ++errors;
         } else {
             ++warnings;
         }
 
-        std::cerr << paint(isError ? RED : YELLOW, isError ? "error:" : "warning:") << " "
-                  << message << "\n";
+        std::cerr << paint(IsError ? RED : YELLOW, IsError ? "error:" : "warning:") << " "
+                  << Message << "\n";
 
-        if (location.line == 0) {
+        if (Location.line == 0) {
             std::cerr << "\n";
             return;
         }
 
-        const unsigned int lineWidth = std::max(2u, digits(location.line));
-        std::cerr << std::string(lineWidth, ' ') << paint(BLUE, "-->") << " " << filename
-                  << ":" << location.line << ":" << location.column << "\n";
+        const unsigned int LineWidth = std::max(2U, digits(Location.line));
+        std::cerr << std::string(LineWidth, ' ') << paint(BLUE, "-->") << " " << filename
+                  << ":" << Location.line << ":" << Location.column << "\n";
 
-        if (location.line <= lines.size()) {
-            const std::string& line = lines[location.line - 1];
-            const std::string lineNumber = std::to_string(location.line);
-            std::cerr << std::string(lineWidth - lineNumber.size(), ' ')
-                      << paint(CYAN, lineNumber) << " " << paint(BLUE, "|") << " " << line << "\n";
+        if (Location.line <= lines.size()) {
+            const std::string& Line = lines[Location.line - 1];
+            const std::string LineNumber = std::to_string(Location.line);
+            std::cerr << std::string(LineWidth - LineNumber.size(), ' ')
+                      << paint(CYAN, LineNumber) << " " << paint(BLUE, "|") << " " << Line << "\n";
 
-            const unsigned int start = location.column > 0 ? location.column - 1 : 0;
-            unsigned int length = std::max(1u, location.length);
-            if (start < line.size()) {
-                length = std::min(length, static_cast<unsigned int>(line.size()) - start);
+            const unsigned int Start = Location.column > 0 ? Location.column - 1 : 0;
+            unsigned int Length = std::max(1U, Location.length);
+            if (Start < Line.size()) {
+                Length = std::min(Length, static_cast<unsigned int>(Line.size()) - Start);
             } else {
-                length = 1;
+                Length = 1;
             }
 
-            std::cerr << std::string(lineWidth, ' ') << paint(BLUE, "|") << " "
-                      << std::string(start, ' ')
-                      << paint(isError ? RED : YELLOW, std::string(length, '^')) << "\n";
+            std::cerr << std::string(LineWidth, ' ') << paint(BLUE, "|") << " "
+                      << std::string(Start, ' ')
+                      << paint(IsError ? RED : YELLOW, std::string(Length, '^')) << "\n";
         }
 
         std::cerr << "\n";

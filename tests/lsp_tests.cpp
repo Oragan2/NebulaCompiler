@@ -4,41 +4,42 @@
 #include <gtest/gtest.h>
 #include <sstream>
 #include <string>
+#include <utility>
 
 using namespace nbuLSP;
 
 namespace {
 
-std::string frameLsp(const std::string& body) {
-    return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+auto frameLsp(const std::string& Body) -> std::string {
+    return "Content-Length: " + std::to_string(Body.size()) + "\r\n\r\n" + Body;
 }
 
 } // namespace
 
 TEST(LspJsonTest, ParseAndDumpRoundtrip) {
-    Json obj = Json::object();
-    obj["id"] = 1;
-    obj["method"] = "initialize";
-    obj["flag"] = true;
-    obj["nothing"] = nullptr;
-    Json arr = Json::array();
-    arr.push_back("a");
-    arr.push_back(42);
-    obj["items"] = std::move(arr);
+    Json Obj = Json::object();
+    Obj["id"] = 1;
+    Obj["method"] = "initialize";
+    Obj["flag"] = true;
+    Obj["nothing"] = nullptr;
+    Json Arr = Json::array();
+    Arr.push_back("a");
+    Arr.push_back(42);
+    Obj["items"] = std::move(Arr);
 
-    std::string dumped = obj.dump();
-    Json parsed = Json::parse(dumped);
-    EXPECT_EQ(parsed["id"].asInt(), 1);
-    EXPECT_EQ(parsed["method"].asString(), "initialize");
-    EXPECT_TRUE(parsed["flag"].asBool());
-    EXPECT_TRUE(parsed["nothing"].isNull());
-    ASSERT_EQ(parsed["items"].asArray().size(), 2u);
-    EXPECT_EQ(parsed["items"].asArray()[0].asString(), "a");
-    EXPECT_EQ(parsed["items"].asArray()[1].asInt(), 42);
+    std::string const Dumped = Obj.dump();
+    Json Parsed = Json::parse(Dumped);
+    EXPECT_EQ(Parsed["id"].asInt(), 1);
+    EXPECT_EQ(Parsed["method"].asString(), "initialize");
+    EXPECT_TRUE(Parsed["flag"].asBool());
+    EXPECT_TRUE(Parsed["nothing"].isNull());
+    ASSERT_EQ(Parsed["items"].asArray().size(), 2U);
+    EXPECT_EQ(Parsed["items"].asArray()[0].asString(), "a");
+    EXPECT_EQ(Parsed["items"].asArray()[1].asInt(), 42);
 }
 
 TEST(LspIndexTest, DefinitionHoverReferencesAndInlayHints) {
-    const std::string src =
+    const std::string Src =
         "enum Flags {\n"
         "    A = 1\n"
         "}\n"
@@ -57,69 +58,69 @@ TEST(LspIndexTest, DefinitionHoverReferencesAndInlayHints) {
         "    return 0;\n"
         "}\n";
 
-    auto idx = DocumentIndex::analyze("file:///test.ne", src);
-    for (const auto& d : idx.diagnostics) {
-        EXPECT_NE(d.severity, 1) << "Unexpected error diagnostic: " << d.message;
+    auto const Idx = DocumentIndex::analyze("file:///test.ne", Src);
+    for (const auto& D : Idx.diagnostics) {
+        EXPECT_NE(D.severity, 1) << "Unexpected error diagnostic: " << D.message;
     }
 
     // Go to definition on `inc` in `inc(5)` (line 13, col 15)
-    const SymbolDef* incSym = idx.findSymbolAt(Position{13, 15});
-    ASSERT_NE(incSym, nullptr);
-    EXPECT_EQ(incSym->name, "inc");
-    EXPECT_EQ(incSym->defRange.start.line, 7);
+    const SymbolDef* IncSym = Idx.findSymbolAt(Position{.line=13, .character=15});
+    ASSERT_NE(IncSym, nullptr);
+    EXPECT_EQ(IncSym->name, "inc");
+    EXPECT_EQ(IncSym->defRange.start.line, 7);
 
     // Go to definition on `second` in `p.second` (line 12, col 6)
-    const SymbolDef* secSym = idx.findSymbolAt(Position{12, 6});
-    ASSERT_NE(secSym, nullptr);
-    EXPECT_EQ(secSym->name, "second");
-    EXPECT_EQ(secSym->defRange.start.line, 5);
+    const SymbolDef* SecSym = Idx.findSymbolAt(Position{.line=12, .character=6});
+    ASSERT_NE(SecSym, nullptr);
+    EXPECT_EQ(SecSym->name, "second");
+    EXPECT_EQ(SecSym->defRange.start.line, 5);
 
     // Go to definition on `A` in `Flags::A` (line 14, col 21)
-    const SymbolDef* enumSym = idx.findSymbolAt(Position{14, 21});
-    ASSERT_NE(enumSym, nullptr);
-    EXPECT_EQ(enumSym->name, "A");
-    EXPECT_EQ(enumSym->defRange.start.line, 1);
+    const SymbolDef* EnumSym = Idx.findSymbolAt(Position{.line=14, .character=21});
+    ASSERT_NE(EnumSym, nullptr);
+    EXPECT_EQ(EnumSym->name, "A");
+    EXPECT_EQ(EnumSym->defRange.start.line, 1);
 
     // Hover on `inc`
-    Json hover = idx.getHover(Position{13, 15});
-    EXPECT_FALSE(hover.isNull());
-    EXPECT_NE(hover["contents"]["value"].asString().find("uint32 inc(uint32 val)"), std::string::npos);
+    Json Hover = Idx.getHover(Position{.line=13, .character=15});
+    EXPECT_FALSE(Hover.isNull());
+    EXPECT_NE(Hover["contents"]["value"].asString().find("uint32 inc(uint32 val)"), std::string::npos);
 
     // Inlay hints for `inc(5)` -> `val:`
-    Json hints = idx.getInlayHints(Range{{0, 0}, {20, 0}});
-    ASSERT_EQ(hints.asArray().size(), 1u);
-    EXPECT_EQ(hints.asArray()[0]["label"].asString(), "val:");
-    EXPECT_EQ(hints.asArray()[0]["position"]["line"].asInt(), 13);
+    Json const Hints = Idx.getInlayHints(Range{.start={.line=0, .character=0}, .end={.line=20, .character=0}});
+    ASSERT_EQ(Hints.asArray().size(), 1U);
+    EXPECT_EQ(Hints.asArray()[0]["label"].asString(), "val:");
+    EXPECT_EQ(Hints.asArray()[0]["position"]["line"].asInt(), 13);
 
     // References & Rename on `x` (line 13, col 11)
-    auto refs = idx.findReferencesAt(Position{13, 11}, true);
-    EXPECT_EQ(refs.size(), 1u);
-    Json rename = idx.getRename(Position{13, 11}, "res");
-    EXPECT_EQ(rename["changes"]["file:///test.ne"].asArray().size(), 1u);
+    auto const Refs = Idx.findReferencesAt(Position{.line=13, .character=11}, true);
+    EXPECT_EQ(Refs.size(), 1U);
+    Json Rename = Idx.getRename(Position{.line=13, .character=11}, "res");
+    EXPECT_EQ(Rename["changes"]["file:///test.ne"].asArray().size(), 1U);
 
     // Document symbols
-    Json docSyms = idx.getDocumentSymbols();
-    EXPECT_GE(docSyms.asArray().size(), 4u); // Flags, Pair, inc, main
+    Json const DocSyms = Idx.getDocumentSymbols();
+    EXPECT_GE(DocSyms.asArray().size(), 4U); // Flags, Pair, inc, main
 }
 
 TEST(LspServerTest, InitializeDidOpenAndShutdownFlow) {
-    std::string input;
-    input += frameLsp(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})");
-    input += frameLsp(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
-    input += frameLsp(R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ne","languageId":"nebula","version":1,"text":"int32 main() { return 0; }"}}})");
-    input += frameLsp(R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.ne"},"position":{"line":0,"character":6}}})");
-    input += frameLsp(R"({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null})");
-    input += frameLsp(R"({"jsonrpc":"2.0","method":"exit","params":null})");
+    std::string Input;
+    Input += frameLsp(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})");
+    Input += frameLsp(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+    Input += frameLsp(R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ne","languageId":"nebula","version":1,"text":"int32 main() { return 0; }"}}})");
+    Input += frameLsp(R"({"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.ne"},"position":{"line":0,"character":6}}})");
+    Input += frameLsp(R"({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null})");
+    Input += frameLsp(R"({"jsonrpc":"2.0","method":"exit","params":null})");
 
-    std::istringstream in(input);
-    std::ostringstream out;
-    LspServer server(in, out);
-    int rc = server.run();
-    EXPECT_EQ(rc, 0);
+    std::istringstream In(Input);
+    std::ostringstream Out;
+    LspServer Server(In, Out);
+    int const Rc = Server.run();
+    EXPECT_EQ(Rc, 0);
 
-    std::string output = out.str();
-    EXPECT_NE(output.find("\"definitionProvider\":true"), std::string::npos);
-    EXPECT_NE(output.find("\"inlayHintProvider\":true"), std::string::npos);
-    EXPECT_NE(output.find("textDocument/publishDiagnostics"), std::string::npos);
-    EXPECT_NE(output.find("int32 main()"), std::string::npos);
+    std::string const Output = Out.str();
+    EXPECT_NE(Output.find("\"definitionProvider\":true"), std::string::npos);
+    EXPECT_NE(Output.find("\"inlayHintProvider\":true"), std::string::npos);
+    EXPECT_NE(Output.find("textDocument/publishDiagnostics"), std::string::npos);
+    EXPECT_NE(Output.find("int32 main()"), std::string::npos);
 }

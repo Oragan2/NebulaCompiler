@@ -1,9 +1,12 @@
 #ifndef LEXER_HPP
 #define LEXER_HPP
 
+#include <cstdint>
+
 #include "diagnostics.h"
 
 #include <fstream>
+#include <utility>
 #include <vector>
 #include <string>
 
@@ -71,25 +74,25 @@ namespace nbuFrontend {
     };
 
     struct Token {
-        TokenType type;
-        std::string val;
-        unsigned int column;
-        unsigned int line;
+        TokenType Type;
+        std::string Val;
+        unsigned int Column;
+        unsigned int Line;
 
-        Token(TokenType token, const std::string& value, unsigned int col, unsigned int li) : type{token}, val{std::move(value)}, column{col}, line{li} {}
-        Token(TokenType token, unsigned int col, unsigned int li) : Token{token, "", col, li} {}
+        Token(TokenType Token, std::string  Value, unsigned int Col, unsigned int Li) : Type{Token}, Val{std::move(Value)}, Column{Col}, Line{Li} {}
+        Token(TokenType TokenT, unsigned int Col, unsigned int Li) : Token{TokenT, "", Col, Li} {}
     }; 
 
-    inline SourceLocation tokenLocation(const Token& token) {
-        return SourceLocation{token.line, token.column, static_cast<unsigned int>(token.val.empty() ? 1 : token.val.size())};
+    inline SourceLocation tokenLocation(const Token& Token) {
+        return SourceLocation{.line=Token.Line, .column=Token.Column, .length=static_cast<unsigned int>(Token.Val.empty() ? 1 : Token.Val.size())};
     }
 
-    enum class State { START, TEXT, NUMBER };
+    enum class State : uint8_t { START, TEXT, NUMBER };
 
-    std::vector<Token> lexer(std::istream& file);
-    std::ostream& operator<<(std::ostream& os, TokenType token); 
-    std::string operator+(const std::string& str, TokenType token);
-    std::string token_to_str(TokenType token);
+    std::vector<Token> lexer(std::istream& File);
+    std::ostream& operator<<(std::ostream& Os, TokenType Token);
+    std::string operator+(const std::string& Str, TokenType Token);
+    std::string_view tokenToStr(TokenType Token);
 }
 
 #endif

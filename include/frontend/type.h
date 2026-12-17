@@ -28,9 +28,9 @@ namespace nbuFrontend {
         bool operator==(const Type& other) const;
     };
 
-    std::ostream& operator<<(std::ostream& os, Type token); 
-    std::string operator+(const std::string& str, Type token);
-    std::string type_to_str(Type token);
+    std::ostream& operator<<(std::ostream& os, const Type& type);
+    std::string operator+(const std::string& str, const Type& type);
+    std::string type_to_str(const Type& type);
     std::size_t typeSizeOf(const Type& type);
 
     struct SymboleInfo {
@@ -60,8 +60,8 @@ namespace nbuFrontend {
         size_t offset;
     };
 
-    inline bool operator==(StructField f1, StructField f2) {
-        return f1.name == f2.name;
+    inline bool operator==(const StructField& F1, const StructField& F2) {
+        return F1.name == F2.name;
     }
 
     struct StructTypeInfo {
@@ -76,7 +76,7 @@ namespace nbuFrontend {
         ArenaAllocator(size_t size);
         
         template<typename T, typename... Args>
-        T* allocate(Args&&... args) {
+        T* allocate(Args&&... args) const {
             size_t bytes = sizeof(T);
 
             bytes = (bytes + 7) & ~7;
@@ -93,15 +93,44 @@ namespace nbuFrontend {
         ~ArenaAllocator();
 
         private:
-        std::vector<std::byte> page;
-        size_t pointer = 0;
+        mutable std::vector<std::byte> page;
+        mutable size_t pointer = 0;
         size_t size;
         inline static bool exist = false;
     };
 
-    extern ArenaAllocator arena;
-    extern std::unordered_map<std::string, Type> typeTable;
-    extern std::unordered_map<Type::Kind, size_t> typeSize;
+    inline extern const ArenaAllocator Arena(static_cast<size_t>(4*1024*1204));
+    inline extern std::unordered_map<std::string, Type> TypeTable { // NOLINT(cppcoreguidelines-avoid-non-const-global-variables,bugprone-throwing-static-initialization)
+        {"int32", Type{.kind=Type::Kind::INT32}},
+        {"uint32", Type{.kind=Type::Kind::UINT32}},
+        {"int64", Type{.kind=Type::Kind::INT64}},
+        {"uint64", Type{.kind=Type::Kind::UINT64}},
+        {"int16", Type{.kind=Type::Kind::INT16}},
+        {"uint16", Type{.kind=Type::Kind::UINT16}},
+        {"int8", Type{.kind=Type::Kind::INT8}},
+        {"uint8", Type{.kind=Type::Kind::UINT8}},
+        {"float32", Type{.kind=Type::Kind::FLOAT32}},
+        {"float64", Type{.kind=Type::Kind::FLOAT64}},
+        {"vaddr", Type{.kind=Type::Kind::VADDR}},
+        {"paddr", Type{.kind=Type::Kind::PADDR}},
+        {"void", Type{.kind=Type::Kind::VOID}},
+    };
+    inline extern const std::unordered_map<Type::Kind, size_t> TypeSize {
+        {Type::Kind::INT32, 4},
+        {Type::Kind::UINT32, 4},
+        {Type::Kind::INT64, 8},
+        {Type::Kind::UINT64, 8},
+        {Type::Kind::INT16, 2},
+        {Type::Kind::UINT16, 2},
+        {Type::Kind::INT8, 1},
+        {Type::Kind::UINT8, 1},
+        {Type::Kind::FLOAT32, 4},
+        {Type::Kind::FLOAT64, 8},
+        {Type::Kind::VADDR, 8},
+        {Type::Kind::PADDR, 8},
+        {Type::Kind::VOID, -1},
+        {Type::Kind::ENUM, -2},
+    };
 }
 
 #endif

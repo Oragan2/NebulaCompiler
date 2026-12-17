@@ -10,7 +10,7 @@
 namespace nbuBackend {
     class x86CodeGen {
     public:
-        x86CodeGen(const nbuIR::IRProgram &program, const TargetConfig &config);
+        x86CodeGen(nbuIR::IRProgram program, TargetConfig config);
         std::string compile() const;
     private:
         nbuIR::IRProgram program;

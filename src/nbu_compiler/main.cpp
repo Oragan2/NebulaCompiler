@@ -6,11 +6,13 @@
 #include "irTranslator.h"
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "argument_parser.h"
@@ -20,189 +22,192 @@
 
 namespace {
 
-std::string shellQuote(const std::string& value) {
-    std::string result = "'";
-    for (const char c : value) {
-        if (c == '\'') {
-            result += "'\\''";
+auto shellQuote(const std::string& Value) -> std::string {
+    std::string Result = "'";
+    for (const char C : Value) {
+        if (C == '\'') {
+            Result += "'\\''";
         } else {
-            result += c;
+            Result += C;
         }
     }
-    result += "'";
-    return result;
+    Result += '\'';
+    return Result;
 }
 
-int run(const std::string& command) {
-    return std::system(command.c_str());
+auto run(const std::string& Command) -> int {
+    return std::system(Command.c_str()); // NOLINT(bugprone-command-processor,concurrency-mt-unsafe)
 }
 
-std::string uniqueSuffix() {
-    const auto now = std::chrono::high_resolution_clock::now().time_since_epoch().count();
-    return std::to_string(now);
+auto uniqueSuffix() -> std::string {
+    const auto Now = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+    return std::to_string(Now);
 }
 
-void writeFile(const std::filesystem::path& path, const std::string& contents) {
-    std::ofstream file(path, std::ios::binary);
-    if (!file) {
-        throw std::runtime_error("Could not open " + path.string() + " for writing");
+void writeFile(const std::filesystem::path& Path, const std::string& Contents) {
+    std::ofstream File(Path, std::ios::binary);
+    if (!File) {
+        throw std::runtime_error("Could not open " + Path.string() + " for writing");
     }
-    file << contents;
+    File << Contents;
 }
 
-std::string defaultCompiler() {
-    if (const char* cc = std::getenv("CC")) {
-        return cc;
+auto defaultCompiler() -> std::string {
+    if (const char* Cc = std::getenv("CC")) { // NOLINT(concurrency-mt-unsafe)
+        return Cc;
     }
     return "cc";
 }
 
 } // namespace
 
-ArgumentParser::ArgumentParser argParser() {
-    ArgumentParser::ArgumentParserBuilder builder;
-    builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
-    builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
-    builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING);
-    builder.addSimpleArgument("filename", "The file to compile", ArgumentParser::ArgumentType::STRING);
-    return builder.build();
+namespace {
+auto argParser() -> ArgumentParser::ArgumentParser {
+    ArgumentParser::ArgumentParserBuilder Builder;
+    Builder.addArgument("-S","--assembly","Set this flag when only wanting to get the resulted assembly output",ArgumentParser::ArgumentType::BOOLEAN);
+    Builder.addArgument("-c","--compile","Set this flag if you only want the compiled object file not linked",ArgumentParser::ArgumentType::BOOLEAN);
+    Builder.addArgument("-o","--output","Use this to output a linked executable of name <name>",ArgumentParser::ArgumentType::STRING);
+    Builder.addSimpleArgument("filename", "The file to compile", ArgumentParser::ArgumentType::STRING);
+    return Builder.build();
 }
+} // namespace
 
-int main(int argc, char** argv) {
+auto main(int argc, char** argv) -> int {
     try {
-        auto cliParser = argParser();
-        auto arg = cliParser.parse(argc, argv);
-        const bool compileOnly = std::get<bool>(arg["-c"]);
-        const bool assemblyOnly = std::get<bool>(arg["-S"]);
-        const std::string outputPath = std::get<std::string>(arg["-o"]);
-        const auto& filenames = std::get<ArgumentParser::ArgumentList>(arg["filename"]);
+        auto CliParser = argParser();
+        const std::span<char*> Args(argv, static_cast<size_t>(argc));
+        auto Arg = CliParser.parse(argc, Args);
+        const bool CompileOnly = std::get<bool>(Arg["-c"]);
+        const bool AssemblyOnly = std::get<bool>(Arg["-S"]);
+        const std::string OutputPath = std::get<std::string>(Arg["-o"]);
+        const auto& Filenames = std::get<ArgumentParser::ArgumentList>(Arg["filename"]);
 
-        if (filenames.empty()) {
-            std::cerr << "Usage: nbu <file.ne> [-c] [-S] [-o <output>]" << std::endl;
+        if (Filenames.empty()) {
+            std::cerr << "Usage: nbu <file.ne> [-c] [-S] [-o <output>]" << '\n';
             return EXIT_FAILURE;
         }
-        if (filenames.size() > 1) {
-            std::cerr << "Error: only one input file is supported" << std::endl;
+        if (Filenames.size() > 1) {
+            std::cerr << "Error: only one input file is supported" << '\n';
             return EXIT_FAILURE;
         }
 
-        const std::string inputPath = std::get<std::string>(filenames.front());
-        const std::filesystem::path input(inputPath);
-        const std::string stem = input.stem().string();
-        const std::filesystem::path current = std::filesystem::current_path();
-        const TargetConfig target = TargetConfig::for_os(get_host_os());
+        const std::string InputPath = std::get<std::string>(Filenames.front());
+        const std::filesystem::path Input(InputPath);
+        const std::string Stem = Input.stem().string();
+        const std::filesystem::path Current = std::filesystem::current_path();
+        const TargetConfig Target = TargetConfig::for_os(get_host_os());
 
-        if (input.extension() == ".o") {
-            if (compileOnly || assemblyOnly) {
-                std::cerr << "Error: cannot compile an object file with -c or -S" << std::endl;
+        if (Input.extension() == ".o") {
+            if (CompileOnly || AssemblyOnly) {
+                std::cerr << "Error: cannot compile an object file with -c or -S" << '\n';
                 return EXIT_FAILURE;
             }
-            const std::filesystem::path executable =
-                outputPath.empty() ? current / "a.out" : std::filesystem::path(outputPath);
-            const std::string command = defaultCompiler() + " " + shellQuote(input.string()) +
-                                        " -o " + shellQuote(executable.string());
-            if (run(command) != 0) {
+            const std::filesystem::path Executable =
+                OutputPath.empty() ? Current / "a.out" : std::filesystem::path(OutputPath);
+            const std::string Command = defaultCompiler() + " " + shellQuote(Input.string()) +
+                                        " -o " + shellQuote(Executable.string());
+            if (run(Command) != 0) {
                 return EXIT_FAILURE;
             }
             return EXIT_SUCCESS;
         }
 
-        std::ifstream inputFile(inputPath, std::ios::binary);
-        if (!inputFile) {
-            std::cerr << "Error: could not open " << inputPath << std::endl;
+        std::ifstream InputFile(InputPath, std::ios::binary);
+        if (!InputFile) {
+            std::cerr << "Error: could not open " << InputPath << '\n';
             return EXIT_FAILURE;
         }
 
-        const std::string source{std::istreambuf_iterator<char>(inputFile),
+        const std::string Source{std::istreambuf_iterator<char>(InputFile),
                                  std::istreambuf_iterator<char>()};
-        nbuFrontend::DiagnosticEngine diagnostics(inputPath, source);
-        std::istringstream sourceStream(source);
+        nbuFrontend::DiagnosticEngine Diagnostics(InputPath, Source);
+        std::istringstream SourceStream(Source);
 
-        std::vector<nbuFrontend::Token> tokens = nbuFrontend::lexer(sourceStream);
-        std::vector<nbuFrontend::ASTNode> nodes;
+        std::vector<nbuFrontend::Token> const Tokens = nbuFrontend::lexer(SourceStream);
+        std::vector<nbuFrontend::ASTNode> Nodes;
         try {
-            nbuFrontend::Parser parser(tokens, diagnostics);
-            nodes = parser.parse();
+            nbuFrontend::Parser Parser(Tokens, Diagnostics);
+            Nodes = Parser.parse();
         } catch (const nbuFrontend::ParseAbort&) {
-            diagnostics.printSummary();
+            Diagnostics.printSummary();
             return EXIT_FAILURE;
         }
 
-        nbuFrontend::Semantic semantic(nodes, diagnostics);
-        auto [errors, warnings] = semantic.semanticAnalyses();
+        nbuFrontend::Semantic Semantic(Nodes, Diagnostics);
+        auto [Errors, Warnings] = Semantic.semanticAnalyses();
 
-        if (errors != 0) {
-            diagnostics.printSummary();
+        if (Errors != 0) {
+            Diagnostics.printSummary();
             return EXIT_FAILURE;
         }
-        if (warnings != 0) {
-            diagnostics.printSummary();
+        if (Warnings != 0) {
+            Diagnostics.printSummary();
         }
 
-        nbuIR::IRTranslator irTranslator{
-            semantic.getNodes(), semantic.getEnums(), semantic.getGlobals()};
-        nbuIR::IRProgram intermediate = irTranslator.Translate();
+        nbuIR::IRTranslator IrTranslator{
+            Semantic.getNodes(), Semantic.getEnums(), Semantic.getGlobals()};
+        nbuIR::IRProgram const Intermediate = IrTranslator.Translate();
 
-        std::cout << irProgramToStr(intermediate) << std::endl;
+        std::cout << irProgramToStr(Intermediate) << '\n';
 
-        nbuBackend::x86CodeGen codeGen(intermediate, target);
-        const std::string assembly = codeGen.compile();
+        nbuBackend::x86CodeGen const CodeGen(Intermediate, Target);
+        const std::string Assembly = CodeGen.compile();
 
-        if (assemblyOnly) {
-            const std::filesystem::path asmPath =
-                outputPath.empty() ? current / (stem + ".asm")
-                                   : std::filesystem::path(outputPath);
-            writeFile(asmPath, assembly);
+        if (AssemblyOnly) {
+            const std::filesystem::path AsmPath =
+                OutputPath.empty() ? Current / (Stem + ".asm")
+                                   : std::filesystem::path(OutputPath);
+            writeFile(AsmPath, Assembly);
             return EXIT_SUCCESS;
         }
 
-        const std::string suffix = uniqueSuffix();
-        const std::filesystem::path tempAsm =
-            std::filesystem::temp_directory_path() / ("nbu_" + stem + "_" + suffix + ".asm");
+        const std::string Suffix = uniqueSuffix();
+        const std::filesystem::path TempAsm =
+            std::filesystem::temp_directory_path() / ("nbu_" + Stem + "_" + Suffix + ".asm");
 
-        std::filesystem::path objectPath;
-        bool objectIsTemporary = false;
-        if (compileOnly) {
-            objectPath = outputPath.empty() ? current / (stem + ".o")
-                                            : std::filesystem::path(outputPath);
+        std::filesystem::path ObjectPath;
+        bool ObjectIsTemporary = false;
+        if (CompileOnly) {
+            ObjectPath = OutputPath.empty() ? Current / (Stem + ".o")
+                                            : std::filesystem::path(OutputPath);
         } else {
-            objectPath =
-                std::filesystem::temp_directory_path() / ("nbu_" + stem + "_" + suffix + ".o");
-            objectIsTemporary = true;
+            ObjectPath =
+                std::filesystem::temp_directory_path() / ("nbu_" + Stem + "_" + Suffix + ".o");
+            ObjectIsTemporary = true;
         }
 
-        writeFile(tempAsm, assembly);
+        writeFile(TempAsm, Assembly);
 
-        const std::string nasm = "nasm -f " + target.format + " " + shellQuote(tempAsm.string()) +
-                                 " -o " + shellQuote(objectPath.string());
-        if (run(nasm) != 0) {
-            std::filesystem::remove(tempAsm);
-            std::cerr << "Error: nasm failed" << std::endl;
+        const std::string Nasm = "nasm -f " + Target.format + " " + shellQuote(TempAsm.string()) +
+                                 " -o " + shellQuote(ObjectPath.string());
+        if (run(Nasm) != 0) {
+            std::filesystem::remove(TempAsm);
+            std::cerr << "Error: nasm failed" << '\n';
             return EXIT_FAILURE;
         }
-        std::filesystem::remove(tempAsm);
+        std::filesystem::remove(TempAsm);
 
-        if (!compileOnly) {
-            const std::filesystem::path executable =
-                outputPath.empty() ? current / "a.out" : std::filesystem::path(outputPath);
-            const std::string link = defaultCompiler() + " " + shellQuote(objectPath.string()) +
-                                     " -o " + shellQuote(executable.string());
-            if (run(link) != 0) {
-                if (objectIsTemporary) {
-                    std::filesystem::remove(objectPath);
+        if (!CompileOnly) {
+            const std::filesystem::path Executable =
+                OutputPath.empty() ? Current / "a.out" : std::filesystem::path(OutputPath);
+            const std::string Link = defaultCompiler() + " " + shellQuote(ObjectPath.string()) +
+                                     " -o " + shellQuote(Executable.string());
+            if (run(Link) != 0) {
+                if (ObjectIsTemporary) {
+                    std::filesystem::remove(ObjectPath);
                 }
-                std::cerr << "Error: linking failed" << std::endl;
+                std::cerr << "Error: linking failed" << '\n';
                 return EXIT_FAILURE;
             }
         }
 
-        if (objectIsTemporary) {
-            std::filesystem::remove(objectPath);
+        if (ObjectIsTemporary) {
+            std::filesystem::remove(ObjectPath);
         }
 
         return EXIT_SUCCESS;
-    } catch (const std::exception& exception) {
-        std::cerr << "Error: " << exception.what() << std::endl;
+    } catch (const std::exception& Exception) {
+        std::cerr << "Error: " << Exception.what() << '\n';
         return EXIT_FAILURE;
     }
 }

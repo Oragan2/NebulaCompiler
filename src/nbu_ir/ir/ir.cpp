@@ -1,12 +1,16 @@
 #include "ir.h"
+#include "type.h"
+#include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace nbuIR {
-    Type toIRType(const nbuFrontend::Type& t)
+    auto toIRType(const nbuFrontend::Type& FtType) -> Type
     {
-        if (t.pointerLevel > 0)
+        if (FtType.pointerLevel > 0) {
             return Type::U64;
-        switch (t.kind)
+}
+        switch (FtType.kind)
         {
             case nbuFrontend::Type::Kind::INT8:    return Type::I8;
             case nbuFrontend::Type::Kind::INT16:   return Type::I16;
@@ -21,7 +25,7 @@ namespace nbuIR {
             case nbuFrontend::Type::Kind::FLOAT32: return Type::F32;
             case nbuFrontend::Type::Kind::FLOAT64: return Type::F64;
 
-            case nbuFrontend::Type::Kind::VADDR:   return Type::U64;
+            case nbuFrontend::Type::Kind::VADDR:
             case nbuFrontend::Type::Kind::PADDR:   return Type::U64;
 
             case nbuFrontend::Type::Kind::VOID:    return Type::V;
@@ -29,52 +33,55 @@ namespace nbuIR {
             case nbuFrontend::Type::Kind::STRUCT: return Type::U64;
 
             default: 
-                throw std::runtime_error("Unsupported type "+nbuFrontend::type_to_str(t));
+                throw std::runtime_error("Unsupported type "+nbuFrontend::type_to_str(FtType));
         }
     }
 
-    std::string irProgramToStr(const IRProgram &prog) {
-        std::string ret = "===== Globals =====\n";
-        for (const auto& glob : prog.globals)
+    auto irProgramToStr(const IRProgram &Prog) -> std::string {
+        std::string Ret = "===== Globals =====\n";
+        for (const auto& Glob : Prog.globals)
         {
-            ret += irInstToStr(glob)+"\n";
+            Ret += irInstToStr(Glob)+"\n";
         }
-        ret += "===== Functions =====\n";
-        for (const auto& func : prog.functions) 
-            ret += irFunctionToStr(func)+"\n";
-        return ret;
+        Ret += "===== Functions =====\n";
+        for (const auto& Func : Prog.functions) { 
+            Ret += irFunctionToStr(Func)+"\n";
+}
+        return Ret;
     }
 
-    std::string irFunctionToStr(const IRFunction &func) {
-        std::string ret;
-        ret += "f"+std::to_string(func.id)+"\n";
-        for (const auto& block : func.blocks)
-            ret += irBlockToStr(block)+"\n";
-        return ret;
+    auto irFunctionToStr(const IRFunction &Func) -> std::string {
+        std::string Ret;
+        Ret += "f"+std::to_string(Func.id)+"\n";
+        for (const auto& Block : Func.blocks) {
+            Ret += irBlockToStr(Block)+"\n";
+}
+        return Ret;
     }
 
-    std::string irBlockToStr(const IRBlock &block) {
-        std::string ret;
-        ret += block.label+":\n";
-        for (const auto& inst : block.instructions)
-            ret += "\t"+irInstToStr(inst)+"\n";
-        return ret;
+    auto irBlockToStr(const IRBlock &Block) -> std::string {
+        std::string Ret;
+        Ret += Block.label+":\n";
+        for (const auto& Inst : Block.instructions) {
+            Ret += "\t"+irInstToStr(Inst)+"\n";
+}
+        return Ret;
     }
 
-    std::string irInstToStr(const IRInst &instruct) {
-        std::string ret;
-        ret += opToStr(instruct.op);
-        ret += ", "+valToStr(instruct.dst);
-        ret += ", "+valToStr(instruct.lf);
-        ret += ", "+valToStr(instruct.rf);
-        for (int i = 0; instruct.args.size() > i; ++i) {
-            ret += " "+valToStr(instruct.args[i]);
+    auto irInstToStr(const IRInst &Instruction) -> std::string {
+        std::string Ret;
+        Ret += opToStr(Instruction.op);
+        Ret += ", "+valToStr(Instruction.dst);
+        Ret += ", "+valToStr(Instruction.lf);
+        Ret += ", "+valToStr(Instruction.rf);
+        for (const auto & Argument : Instruction.args) {
+            Ret += " "+valToStr(Argument);
         }
-        return ret;
+        return Ret;
     }
 
-    std::string opToStr(const Op &op) {
-        switch (op) {
+    auto opToStr(const Op &Op) -> std::string_view {
+        switch (Op) {
             case Op::ADD:
                 return "add";
             case Op::SUB:
@@ -132,59 +139,63 @@ namespace nbuIR {
         }
     }
 
-    std::string valToStr(const Val &val) {
-        std::string ret;
-        switch (val.type) {
+    auto valToStr(const Val &Val) -> std::string {
+        std::string Ret;
+        switch (Val.type) {
             case Val::Type::NONE:
                 return "";
             case Val::Type::LOC:
-                ret += "LOC["+std::to_string(val.offset)+"]";
-                ret += ":" + typeToStr(val.valueType);
-                ret += " ";
-                if (val.valueType != Type::F32 && val.valueType != Type::F64)
-                    ret += std::to_string(val.i);
-                else
-                    ret += std::to_string(val.f);
-                return ret;
+                Ret += "LOC["+std::to_string(Val.offset)+"]";
+                Ret += std::string(":") + std::string(typeToStr(Val.valueType));
+                Ret += ' ';
+                if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
+                    Ret += std::to_string(Val.i);
+                } else {
+                    Ret += std::to_string(Val.f);
+}
+                return Ret;
             case Val::Type::GLO:
-                ret += "GLO["+val.name+"]";
-                ret += ":" + typeToStr(val.valueType);
-                ret += " ";
-                if (val.valueType != Type::F32 && val.valueType != Type::F64)
-                    ret += std::to_string(val.i);
-                else
-                    ret += std::to_string(val.f);
-                return ret;
+                Ret += "GLO["+Val.name+"]";
+                Ret += std::string(":") + std::string(typeToStr(Val.valueType));
+                Ret += ' ';
+                if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
+                    Ret += std::to_string(Val.i);
+                } else {
+                    Ret += std::to_string(Val.f);
+}
+                return Ret;
             case Val::Type::CONST:
-                ret += typeToStr(val.valueType);
-                ret += " CONST(";
-                if (val.valueType != Type::F32 && val.valueType != Type::F64)
-                    ret += std::to_string(val.i);
-                else
-                    ret += std::to_string(val.f);
-                return ret+")";
+                Ret += typeToStr(Val.valueType);
+                Ret += " CONST(";
+                if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
+                    Ret += std::to_string(Val.i);
+                } else {
+                    Ret += std::to_string(Val.f);
+}
+                return Ret+")";
             case Val::Type::TEMP:
-                ret += (val.isAddr ? "[t" : "t") + std::to_string(val.id) + (val.isAddr ? "]" : "");
-                ret += ":"+typeToStr(val.valueType);
-                ret += " ";
-                if (val.valueType != Type::F32 && val.valueType != Type::F64)
-                    ret += std::to_string(val.i);
-                else
-                    ret += std::to_string(val.f);
-                return ret;
+                Ret += (Val.isAddr ? "[t" : "t") + std::to_string(Val.id) + (Val.isAddr ? "]" : "");
+                Ret += std::string(":")+std::string(typeToStr(Val.valueType));
+                Ret += ' ';
+                if (Val.valueType != Type::F32 && Val.valueType != Type::F64) {
+                    Ret += std::to_string(Val.i);
+                } else {
+                    Ret += std::to_string(Val.f);
+}
+                return Ret;
             case Val::Type::LABF:
-                return "f"+std::to_string(val.id);
+                return "f"+std::to_string(Val.id);
             case Val::Type::LABB:
-                return val.name;
+                return Val.name;
             case Val::Type::ARG:
-                return "ARG["+std::to_string(val.id)+"]:"+typeToStr(val.valueType);
+                return "ARG["+std::to_string(Val.id)+std::string("]:")+std::string(typeToStr(Val.valueType));
             default:
                 return "You forgot";
         }
     }
 
-    std::string typeToStr(const Type &type) {
-        switch (type) {
+    std::string_view typeToStr(const Type &Type) {
+        switch (Type) {
             case Type::I8:
                 return "i8";
             case Type::I16:
